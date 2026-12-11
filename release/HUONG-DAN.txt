@@ -1,0 +1,25 @@
+RiLight - chiếu sáng lại ảnh từ map độ sâu và pháp tuyến
+=========================================================
+
+CÀI ĐẶT
+- Giải nén thư mục RiLight ra chỗ cố định (ví dụ D:\App\RiLight), chạy RiLight.exe.
+- Lần đầu Windows có thể báo "Windows protected your PC" vì app chưa ký số:
+  bấm "More info" rồi "Run anyway".
+- Cần WebView2 (có sẵn trong Windows 11 và Windows 10 đã cập nhật).
+- Mỗi lần mở, RiLight gắn đuôi .rilight vào chính nó (chỉ cho tài khoản Windows của bạn).
+  Nhấp đúp tệp .rilight là mở bằng RiLight.
+
+CẬP NHẬT
+- App tự kiểm tra bản mới trên GitHub khi mở, tải trong nền.
+- Bấm "Khởi động lại ngay" để dùng luôn, hoặc lần sau mở app là đã có bản mới.
+- Thư mục RiLight phải ghi được (đừng đặt trong C:\Program Files).
+
+THÊM ẢNH
+- Ba ô Image / Depth / Normal: bấm để chọn tệp, kéo thả vào ô, hoặc trỏ chuột vào ô rồi Ctrl+V.
+- Thả cả 3 tệp một lúc vào khung ảnh: app tự nhận map theo tên (có "depth", "normal").
+
+PHÍM TẮT
+- Ctrl+V dán ảnh · Ctrl+C chép ảnh kết quả · Ctrl+S lưu dự án · Ctrl+O mở dự án
+- F2 đổi tên đèn · Delete xoá đèn · H ẩn/hiện bảng điều khiển
+
+Mã nguồn và các bản phát hành: https://github.com/RiMoo99/RiLight

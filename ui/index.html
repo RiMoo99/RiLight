@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RiLight</title>
+<meta name="claude:search" content="RiLight: chiếu sáng lại một bức ảnh từ map độ sâu và pháp tuyến đưa vào từ ngoài. Dán ảnh bằng Ctrl+V vào ba ô Image, Depth, Normal; thêm đèn điểm, đèn rọi, đèn vùng và mặt trời đặt theo toạ độ thế giới; lưu dự án .rilight và xuất ảnh PNG. Giao diện tối như bàn đèn studio. Còn gọi là relight, relighting, light rig.">
+<link rel="icon" href="data:,">
+<script>
+/* Desktop bridge (Tauri build of RiLight): gives the page the same small interface it uses everywhere else. */
+if (window.__TAURI__ && !window.rilightHost) (() => {
+  const T = window.__TAURI__, inv = T.core.invoke;
+  let go = null;
+  window.rilightHost = {
+    save: async (kind, name, data) => {
+      const p = await inv('pick_save_path', {kind, name}); if (!p) return null;
+      await inv('write_file', data, {headers: {'x-path': encodeURIComponent(p)}}); return p;
+    },
+    onOpen: cb => {
+      go = async paths => { for (const p of paths || []) { try { const buf = await inv('read_file', {path: p}); cb({name: p.split(/[\\/]/).pop(), data: new Uint8Array(buf)}); } catch (e) { console.error(e); } } };
+      T.event.listen('open-paths', e => go(e.payload));
+    },
+    ready: async () => { if (go) go(await inv('take_pending')); },
+    version: () => inv('app_version'),
+    updateStatus: () => inv('update_status'),
+    checkUpdate: () => inv('check_update'),
+    applyUpdate: () => inv('apply_update'),
+    onUpdate: cb => T.event.listen('update-ready', e => cb(e.payload))
+  };
+})();
+</script>
+<style>
+/* VOICE: bàn đèn studio lúc đêm, gọn và kỹ thuật
+   IDEA: một tấm ảnh đặt trên bàn đèn, đèn được dựng như trong Blender
+   PICTURE: chính tấm ảnh đang được chiếu sáng, cộng khung nhìn từ trên của giàn đèn
+   COLOUR and TYPE: than chì, vàng sợi đốt, xanh lạnh phụ; Segoe UI / system-ui
+   LAYOUT: ảnh trái, bảng điều khiển phải; dưới 900px xếp chồng */
+:root{color-scheme:dark;--bg:#111214;--panel:#191a1e;--line:#2b2d33;--ink:#ecebe6;--mute:#9b9da4;--acc:#ffb35c;--cool:#7fb2ff}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,sans-serif;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100%}
+.app.nopanel{grid-template-columns:minmax(0,1fr) 0}
+.stage{position:relative;display:grid;place-items:center;background:#0a0a0b;overflow:hidden}
+.frame{position:relative;touch-action:none;cursor:crosshair}
+.frame[hidden]{display:none}
+.frame canvas{display:block;width:100%;height:100%}
+#ov{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+#ov .h{pointer-events:all;cursor:grab}
+.drop{position:absolute;inset:12px;display:none;place-items:center;background:rgba(17,18,20,.88);border:2px dashed var(--acc);border-radius:12px;font-weight:600;font-size:18px;z-index:3;text-align:center;padding:20px}
+.stage.over .drop{display:grid}
+.empty{position:absolute;display:grid;justify-items:center;gap:10px;color:var(--mute);text-align:center;padding:24px;max-width:460px}
+.empty[hidden]{display:none}
+.empty b{color:var(--ink);font-size:17px}
+.empty .k{display:inline-block;border:1px solid #3a3d44;border-bottom-width:2px;border-radius:5px;padding:0 6px;font-size:12.5px;color:var(--ink)}
+.busy{position:absolute;left:14px;bottom:14px;background:rgba(10,10,11,.85);border:1px solid var(--line);padding:6px 10px;border-radius:8px;font-size:13px;display:none;z-index:2}
+.busy.on{display:block}
+.hint{position:absolute;left:14px;top:12px;color:var(--mute);font-size:12.5px;background:rgba(10,10,11,.6);padding:3px 8px;border-radius:6px;max-width:calc(100% - 28px)}
+.hint[hidden]{display:none}
+.badge{position:absolute;right:14px;top:12px;background:rgba(255,179,92,.92);color:#1b1206;font-weight:600;font-size:12.5px;padding:4px 10px;border-radius:8px}
+.badge[hidden]{display:none}
+@media(max-width:900px){body{overflow:auto}.app{grid-template-columns:minmax(0,1fr);height:auto}.stage{min-height:56vh}.panel{border-left:0;border-top:1px solid var(--line)}}
+</style>
+<div class="app" id="app">
+  <main class="stage" id="stage">
+    <div class="frame" id="frame" hidden><canvas id="cv" aria-label="Ảnh đang được chiếu sáng lại"></canvas><svg id="ov"></svg></div>
+    <div class="empty" id="empty">
+      <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#6d7078" stroke-width="1.4"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/></svg>
+      <b>Dán ảnh vào để bắt đầu</b>
+      <span>Chép ảnh ở bất kỳ đâu rồi bấm <span class="k">Ctrl</span> + <span class="k">V</span>, hoặc kéo thả tệp vào đây. Thả cả ba tệp cùng lúc thì app tự nhận map theo tên (có chữ "depth", "normal"). Tệp dự án .rilight cũng thả vào đây được.</span>
+    </div>
+    <div class="hint" id="hint" hidden>Kéo đèn hoặc ô ngắm · Cuộn chuột: đẩy đèn xa/gần · F2: đổi tên · Delete: xoá · H: ẩn bảng</div>
+    <div class="badge" id="flatBadge" hidden>Chưa có map độ sâu: đang coi ảnh là mặt phẳng</div>
+    <div class="drop">Thả vào đây<br><span style="font-weight:400;font-size:14px">ảnh, map (tên có "depth" / "normal") hoặc tệp .rilight</span></div>
+    <div class="busy" id="busy"></div>
+  </main>
+
+<style>
+.panel{background:var(--panel);border-left:1px solid var(--line);padding:0 14px 18px;overflow:auto}
+.app.nopanel .panel{display:none}
+.brand{display:flex;align-items:center;gap:8px;padding:12px 0 4px;font-weight:700;font-size:15px;letter-spacing:.2px}
+.brand i{width:14px;height:14px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe2b0,#ff9f45 55%,#3a2410);display:block}
+.brand .ver{font-weight:400;color:var(--mute);font-size:12px}
+.brand .lnk{margin-left:auto;background:none;border:0;padding:2px 0;color:var(--mute);font-size:12px;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+.brand .lnk:hover{color:var(--ink)}
+.upd{background:#2a2216;border:1px solid #6b4a1f;border-radius:9px;padding:8px 10px;margin:4px 0 6px;font-size:12.5px;display:grid;gap:6px}
+.upd[hidden]{display:none}
+.upd details summary{cursor:pointer;color:var(--mute)}
+.upd .notes{white-space:pre-wrap;color:var(--mute);max-height:160px;overflow:auto;margin-top:4px}
+.sec{border-top:1px solid var(--line)}
+.sec:first-of-type{border-top:0}
+.sec>summary{list-style:none;display:flex;align-items:center;gap:8px;padding:12px 0;cursor:pointer;font-weight:700;font-size:14px;color:#fff;user-select:none}
+.sec>summary::-webkit-details-marker{display:none}
+.sec>summary::before{content:"";width:7px;height:7px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(-45deg);transition:transform .15s;margin:0 3px 0 1px}
+.sec[open]>summary::before{transform:rotate(45deg) translate(-2px,-1px)}
+.sec>summary small{margin-left:auto;font-weight:400;color:var(--mute);font-size:12px}
+.sec .body{padding:0 0 12px}
+.row{display:grid;grid-template-columns:7.2em minmax(0,1fr) 3.4em;align-items:center;gap:8px;min-height:30px;font-size:13px}
+.row output{color:var(--mute);text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc);height:24px}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.b{min-height:32px;padding:4px 11px;border-radius:8px;border:1px solid var(--line);background:#23252a;cursor:pointer;font-size:13px}
+.b:hover{border-color:#41444c}
+.b:disabled{opacity:.45;cursor:default}
+.b.pri{background:var(--acc);color:#1b1206;border-color:var(--acc);font-weight:600}
+.b.sm{min-height:28px;padding:2px 9px;font-size:12.5px}
+.seg{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin-bottom:8px}
+.seg button{flex:1;min-height:32px;border:0;background:transparent;cursor:pointer;font-size:13px}
+.seg button.on{background:#2d3036;color:#fff;font-weight:600}
+.note{font-size:12.5px;color:var(--mute);margin:4px 0 8px}
+.status{font-size:12.5px;background:#111214;border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin:6px 0}
+label.chk{display:flex;gap:8px;align-items:center;min-height:30px;font-size:13px;cursor:pointer}
+input[type=checkbox]{accent-color:var(--acc);width:16px;height:16px}
+details.sub>summary{cursor:pointer;color:var(--mute);font-size:12.5px;padding:4px 0}
+.hidden{display:none}
+/* three slots */
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 6px}
+.tile{position:relative;aspect-ratio:1;border:1.5px dashed #4a4d55;border-radius:12px;background:#1f2025;display:grid;place-items:center;cursor:pointer;overflow:hidden;transition:border-color .12s,background .12s}
+.tile:hover,.tile.drag,.tile:focus-visible{border-color:var(--acc);background:#25262c;outline:0}
+.tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+.tile.has{border-style:solid;border-color:#3a3d44}
+.tile.has img{display:block}
+.tile .plus{font-size:30px;font-weight:300;color:#8d9098;line-height:1;margin-top:-16px}
+.tile.has .plus{display:none}
+.tile .lab{position:absolute;left:0;right:0;bottom:0;padding:18px 0 7px;text-align:center;font-size:12px;font-weight:600;color:#e6e6e2;background:linear-gradient(transparent,rgba(0,0,0,.7))}
+.tile:not(.has) .lab{background:none;color:#8d9098;font-weight:500}
+.tile .cue{position:absolute;top:6px;left:6px;font-size:10.5px;background:rgba(0,0,0,.65);border-radius:5px;padding:0 5px;color:#fff;display:none}
+.tile:hover .cue{display:block}
+.tile .x{position:absolute;top:5px;right:5px;width:22px;height:22px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;cursor:pointer;display:none;font-size:15px;line-height:20px;padding:0}
+.tile.has:hover .x,.tile.has:focus-within .x{display:block}
+/* lights */
+.add{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px}
+.add button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;border-radius:8px;border:1px solid var(--line);background:#202227;cursor:pointer;font-size:12px}
+.add button:hover{border-color:#4a4d55}
+.add button:disabled{opacity:.45;cursor:default}
+.add svg{width:20px;height:20px}
+.ll{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:5px}
+.ll li{display:flex;align-items:center;gap:7px;padding:4px 4px 4px 9px;cursor:pointer;border:1px solid var(--line);border-radius:9px;background:#1e1f24;font-size:13px;min-height:36px}
+.ll li:hover{border-color:#3d4047}
+.ll li.sel{background:#2a2c32;border-color:#55585f}
+.ll li.off .ic,.ll li.off .nm{opacity:.45}
+.ll li .ic{display:flex}
+.ll li .ic svg{width:16px;height:16px}
+.ll li .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ll li input.nmIn{flex:1;background:#111214;border:1px solid var(--acc);border-radius:6px;padding:1px 6px;font-size:13px;min-width:0}
+.ll .ib{width:28px;height:28px;flex:none;display:grid;place-items:center;border:0;border-radius:7px;background:none;color:var(--mute);cursor:pointer;padding:0}
+.ll .ib:hover{background:#34363c;color:#fff}
+.ll .ib svg{width:17px;height:17px}
+.ll .ib[data-act=del]:hover{color:#ff8a7a}
+.ll .none{padding:8px 10px;color:var(--mute);font-size:12.5px;border-style:dashed;cursor:default}
+.topwrap{position:relative;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#0d0e10;margin-bottom:8px}
+#top{display:block;width:100%;height:170px;touch-action:none;cursor:crosshair}
+.toplab{position:absolute;left:8px;top:5px;font-size:11.5px;color:var(--mute);pointer-events:none}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin:2px 0 8px}
+.chip{display:flex;align-items:center;gap:5px;min-height:26px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);background:#202227;cursor:pointer;font-size:12px}
+.chip .dot{width:11px;height:11px;border-radius:50%}
+.colorrow{display:flex;align-items:center;gap:8px;margin:2px 0 6px;font-size:13px}
+.colorrow input[type=color]{width:34px;height:26px;border:0;background:none;padding:0;cursor:pointer}
+</style>
+  <aside class="panel" id="panel">
+    <div class="brand"><i></i>RiLight <span class="ver" id="ver"></span><button class="lnk" id="updBtn" hidden>Kiểm tra cập nhật</button></div>
+    <div class="upd" id="upd" hidden><span id="updTxt"></span><details><summary>Có gì mới</summary><div class="notes" id="updNotes"></div></details><div><button class="b sm pri" id="updGo">Khởi động lại ngay</button></div></div>
+    <details class="sec" open data-sec="maps"><summary>Ảnh và map</summary><div class="body">
+      <div class="tiles" id="tiles">
+        <div class="tile" data-slot="image" tabindex="0" role="button" aria-label="Ảnh gốc: bấm để chọn tệp, hoặc trỏ vào rồi Ctrl+V"><img alt=""><span class="plus">+</span><span class="cue">Ctrl+V</span><span class="lab">Image</span><button class="x" aria-label="Bỏ ảnh gốc">×</button></div>
+        <div class="tile" data-slot="depth" tabindex="0" role="button" aria-label="Map độ sâu: bấm để chọn tệp, hoặc trỏ vào rồi Ctrl+V"><img alt=""><span class="plus">+</span><span class="cue">Ctrl+V</span><span class="lab">Depth</span><button class="x" aria-label="Bỏ map độ sâu">×</button></div>
+        <div class="tile" data-slot="normal" tabindex="0" role="button" aria-label="Map pháp tuyến: bấm để chọn tệp, hoặc trỏ vào rồi Ctrl+V"><img alt=""><span class="plus">+</span><span class="cue">Ctrl+V</span><span class="lab">Normal</span><button class="x" aria-label="Bỏ map pháp tuyến">×</button></div>
+      </div>
+      <p class="note">Bấm ô để chọn tệp, kéo thả vào ô, hoặc trỏ chuột vào ô rồi Ctrl+V. Không trỏ vào ô nào thì ảnh dán vào ô trống đầu tiên.</p>
+      <div class="status" id="status">Chưa có ảnh.</div>
+      <div class="btns"><button class="b sm" id="openProj">Mở dự án…</button><button class="b sm" id="saveProj" disabled>Lưu dự án .rilight</button></div>
+      <details class="sub"><summary>Tinh chỉnh map</summary>
+        <div class="row"><span>Chiều sâu cảnh</span><input type="range" id="dr" min="0" max="1" step="0.005" value="0.545"><output id="drO"></output></div>
+        <p class="note">Map độ sâu chỉ cho biết chỗ nào gần, chỗ nào xa, chứ không nói xa bao nhiêu. Số này là: chỗ xa nhất cách camera gấp mấy lần chỗ gần nhất. Số lớn thì cảnh sâu, đèn ở tiền cảnh khó chạm tới hậu cảnh, bóng đổ dài. Số nhỏ thì cảnh dẹt như một tấm ảnh.</p>
+        <div class="row"><span>Bỏ qua bầu trời</span><input type="range" id="sky" min="0" max="0.2" step="0.005" value="0.045" title="Vùng xa hơn ngưỡng này (trời, sương xa) không nhận ánh sáng đèn"><output id="skyO"></output></div>
+        <div class="row"><span>Làm mịn</span><input type="range" id="smooth" min="0" max="8" step="1" value="2"><output id="smoothO"></output></div>
+        <label class="chk"><input type="checkbox" id="inv"> Đảo độ sâu (đen là gần)</label>
+        <label class="chk"><input type="checkbox" id="useN" checked> Dùng map pháp tuyến nếu có</label>
+      </details>
+    </div></details>
+
+    <details class="sec" open data-sec="lights"><summary>Đèn <small>tối đa 6</small></summary><div class="body">
+      <div class="add" id="addRow">
+        <button data-add="point"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="5" fill="#ffb35c"/></svg>Điểm</button>
+        <button data-add="spot"><svg viewBox="0 0 20 20"><path d="M10 2 L4 17 H16 Z" fill="none" stroke="#ffb35c" stroke-width="1.6"/><circle cx="10" cy="3" r="2.2" fill="#ffb35c"/></svg>Rọi</button>
+        <button data-add="area"><svg viewBox="0 0 20 20"><rect x="3" y="5" width="14" height="10" rx="1.5" fill="none" stroke="#ffb35c" stroke-width="1.8"/></svg>Vùng</button>
+        <button data-add="sun"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="4" fill="#ffd27a"/><g stroke="#ffd27a" stroke-width="1.5"><path d="M10 1v3M10 16v3M1 10h3M16 10h3M3.6 3.6l2.1 2.1M14.3 14.3l2.1 2.1M3.6 16.4l2.1-2.1M14.3 5.7l2.1-2.1"/></g></svg>Mặt trời</button>
+      </div>
+      <ul class="ll" id="llist"></ul>
+      <div class="topwrap"><canvas id="top"></canvas><span class="toplab" id="toplab">Nhìn từ trên · kéo chấm để đổi độ sâu</span></div>
+      <div id="props"></div>
+    </div></details>
+
+    <details class="sec" open data-sec="surface"><summary>Bề mặt và ánh sáng gốc</summary><div class="body">
+      <div class="row"><span>Ánh sáng gốc</span><input type="range" id="expo" min="0" max="1.5" step="0.01" value="1"><output id="expoO"></output></div>
+      <div class="row"><span>Khử sáng cũ</span><input type="range" id="flat" min="0" max="1" step="0.01" value="0.3"><output id="flatO"></output></div>
+      <div class="row"><span>Độ bóng</span><input type="range" id="spec" min="0" max="2" step="0.01" value="0.35"><output id="specO"></output></div>
+      <div class="row"><span>Độ nhám</span><input type="range" id="rough" min="0.05" max="1" step="0.01" value="0.45"><output id="roughO"></output></div>
+      <div class="row"><span>Chi tiết bề mặt</span><input type="range" id="bump" min="0" max="1.5" step="0.01" value="0.15"><output id="bumpO"></output></div>
+      <label class="chk"><input type="checkbox" id="shad" checked> Bóng đổ</label>
+    </div></details>
+
+    <details class="sec" open data-sec="out"><summary>Xem và xuất</summary><div class="body">
+      <div class="seg" id="viewSeg"><button data-v="0" class="on">Kết quả</button><button data-v="1">Độ sâu</button><button data-v="2">Pháp tuyến</button></div>
+      <div class="btns"><button class="b" id="hold">Giữ để xem ảnh gốc</button><button class="b" id="reset">Đặt lại</button><button class="b pri" id="exportBtn" disabled>Xuất ảnh PNG</button></div>
+      <p class="note">Ảnh xuất ở độ phân giải gốc (tối đa 4096 px), chỉ giữ ánh sáng hắt lên ảnh, không có chấm đèn. Ctrl+C chép ảnh kết quả, Ctrl+S lưu dự án, Ctrl+O mở dự án.</p>
+    </div></details>
+    <input type="file" id="fileIn" accept="image/*" class="hidden">
+    <input type="file" id="projIn" accept=".rilight,.zip" class="hidden">
+  </aside>
+</div>
+
+<style>
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.75);display:grid;place-items:center;z-index:10;padding:20px}
+.modal[hidden]{display:none}
+.mbox{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;max-width:min(92vw,1200px);display:grid;gap:10px}
+.mbox img{max-width:100%;max-height:70vh;display:block;border-radius:6px}
+</style>
+<div class="modal" id="modal" hidden><div class="mbox"><img id="mImg" alt="Ảnh đã xuất"><p class="note" style="margin:0">Nếu ảnh chưa tự tải về: nhấp chuột phải vào ảnh, chọn "Lưu ảnh thành…".</p><div class="btns" style="margin:0"><button class="b" id="mClose">Đóng</button></div></div></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const cv = $('cv'), frame = $('frame'), stage = $('stage'), ov = $('ov'), topc = $('top');
+const gl = cv.getContext('webgl2', {antialias:false, preserveDrawingBuffer:true});
+const setStatus = t => { $('status').textContent = t; };
+const busy = t => { $('busy').textContent = t || ''; $('busy').classList.toggle('on', !!t); };
+if (!gl) { document.body.innerHTML = '<p style="padding:24px">Máy này không hỗ trợ WebGL2 nên trang không chạy được.</p>'; throw new Error('no webgl2'); }
+const MAXL = 6, DEG = Math.PI/180;
+
+/* ---------- shader ---------- */
+const VS = `#version 300 es
+in vec2 p; out vec2 vUv; void main(){ vUv = p*0.5+0.5; gl_Position = vec4(p,0.,1.); }`;
+const FS = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uImg, uDep, uLum, uNrm;
+uniform vec2 uDepTx, uImgTx;
+uniform float uAspect, uF, uK, uExpo, uFlat, uSpec, uRough, uBump, uSky;
+uniform int uShadow, uView, uN, uHasN, uGlow;
+uniform vec4 uLP[6], uLC[6], uLD[6], uLX[6], uLV[6];
+float zOf(float d){ return 1./(uK + d); }
+vec3 posAt(vec2 uv){ float z = zOf(texture(uDep, uv).r); return vec3((uv.x-.5)*uAspect/uF*z, (uv.y-.5)/uF*z, z); }
+vec2 proj(vec3 q){ return vec2(q.x*uF/(q.z*uAspect), q.y*uF/q.z) + .5; }
+float lum(vec3 c){ return dot(c, vec3(.2126,.7152,.0722)); }
+float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
+vec3 enc(vec3 c){ c = clamp(c,0.,1.); return mix(c*12.92, 1.055*pow(c, vec3(1./2.4))-.055, step(.0031308, c)); }
+vec3 tone(vec3 x){ float k = .75; vec3 y = k + (1.-k)*(1.-exp(-(x-k)/(1.-k))); return mix(x, y, step(k, x)); }
+float vis(vec3 P, vec3 Q){
+  float occ = 0., jit = hash(gl_FragCoord.xy);
+  for (int i = 1; i <= 24; i++) {
+    float t = (float(i) - jit)/24.;
+    vec3 R = mix(P, Q, t);
+    if (R.z <= .01) break;
+    vec2 uv = proj(R);
+    if (uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) break;
+    float dz = R.z - zOf(texture(uDep, uv).r);
+    float b = clamp((dz - .015*R.z)/(.05*R.z), 0., 1.) * step(dz, .4*R.z);
+    occ = max(occ, b*(1. - .3*t));
+  }
+  return 1. - occ;
+}
+vec3 shade(vec3 n, vec3 V, vec3 L, vec3 A){
+  float nl = max(dot(n,L), 0.);
+  if (nl <= 0.) return vec3(0.);
+  float a = uRough*uRough, a2 = a*a;
+  vec3 H = normalize(L+V);
+  float nh = max(dot(n,H),0.), nv = max(dot(n,V),1e-3);
+  float dd = nh*nh*(a2-1.)+1.;
+  float D = a2/(3.14159*dd*dd);
+  float F = .04 + .96*pow(1. - max(dot(H,V),0.), 5.);
+  float k = a*.5;
+  float G = (nl/(nl*(1.-k)+k))*(nv/(nv*(1.-k)+k));
+  return A*nl + vec3(uSpec*D*F*G/(4.*nv + 1e-4));
+}
+void main(){
+  vec2 uv = vUv;
+  vec3 c = texture(uImg, uv).rgb;
+  if (uView == 4) { o = vec4(enc(c),1.); return; }
+  float d0 = texture(uDep, uv).r;
+  vec3 P = posAt(uv);
+  vec2 e = uDepTx*2.;
+  vec3 pxp = posAt(uv+vec2(e.x,0.)), pxm = posAt(uv-vec2(e.x,0.)), pyp = posAt(uv+vec2(0.,e.y)), pym = posAt(uv-vec2(0.,e.y));
+  vec3 dx = abs(pxp.z-P.z) < abs(P.z-pxm.z) ? pxp-P : P-pxm;
+  vec3 dy = abs(pyp.z-P.z) < abs(P.z-pym.z) ? pyp-P : P-pym;
+  vec3 n = normalize(cross(dy, dx));
+  if (n.z > 0. || any(isnan(n))) n = vec3(0.,0.,-1.);
+  if (uHasN == 1) { vec3 t = texture(uNrm, uv).rgb*2. - 1.; n = normalize(vec3(t.x, t.y, -t.z)); }
+  vec2 ei = uImgTx*1.5;
+  float gx = lum(texture(uImg, uv+vec2(ei.x,0.)).rgb) - lum(texture(uImg, uv-vec2(ei.x,0.)).rgb);
+  float gy = lum(texture(uImg, uv+vec2(0.,ei.y)).rgb) - lum(texture(uImg, uv-vec2(0.,ei.y)).rgb);
+  n = normalize(n + vec3(-gx, -gy, 0.)*uBump*3.);
+  if (uView == 1) { o = vec4(vec3(d0),1.); return; }
+  if (uView == 2) { o = vec4(vec3(n.x, n.y, -n.z)*.5+.5, 1.); return; }
+  float Lb = texture(uLum, uv).r;
+  vec3 A = mix(c, clamp(c/max(Lb*2., .06), 0., 1.), uFlat);
+  vec3 V = normalize(-P), add = vec3(0.);
+  bool sh = uShadow == 1;
+  for (int i = 0; i < 6; i++) {
+    if (i >= uN) break;
+    int ty = int(uLD[i].w + .5);
+    vec3 col = uLC[i].rgb; float I = uLP[i].w;
+    if (ty == 3) { // sun: uLD.xyz points toward the sun
+      vec3 L = uLD[i].xyz;
+      if (dot(n,L) <= 0.) continue;
+      float s = sh ? vis(P, P + L*.6*P.z) : 1.;
+      add += col*I*s*shade(n, V, L, A);
+      continue;
+    }
+    vec3 lp = uLP[i].xyz; float r = uLC[i].a;
+    if (ty == 2) { // area: four samples for the light, one jittered sample for the shadow
+      vec3 dir = uLD[i].xyz;
+      vec3 rt = normalize(cross(dir, abs(dir.y) > .95 ? vec3(1.,0.,0.) : vec3(0.,1.,0.))), up = cross(rt, dir);
+      vec2 hs = uLX[i].zw; vec3 sum = vec3(0.);
+      for (int k = 0; k < 4; k++) {
+        vec2 of = vec2(k == 0 || k == 2 ? -.5 : .5, k < 2 ? -.5 : .5)*hs;
+        vec3 Ld = lp + rt*of.x + up*of.y - P; float dist = length(Ld); vec3 L = Ld/dist;
+        sum += max(dot(-L, dir), 0.)/(1. + dist*dist/(r*r))*shade(n, V, L, A);
+      }
+      float s = 1.;
+      if (sh) { vec2 j = vec2(hash(gl_FragCoord.xy + 3.1), hash(gl_FragCoord.yx + 7.7)) - .5; s = vis(P, lp + rt*j.x*2.*hs.x + up*j.y*2.*hs.y); }
+      add += col*I*.5*s*sum;
+      continue;
+    }
+    vec3 Ld = lp - P; float dist = length(Ld); vec3 L = Ld/dist;
+    float att = I/(1. + dist*dist/(r*r));
+    if (ty == 1) att *= smoothstep(uLX[i].x, uLX[i].y, dot(-L, uLD[i].xyz));
+    if (att < 1e-4 || dot(n,L) <= 0.) continue;
+    float s = sh ? vis(P, lp) : 1.;
+    add += col*att*s*shade(n, V, L, A);
+  }
+  if (uSky > 0.) add *= smoothstep(uSky, uSky*1.6, d0);
+  vec3 col = c*uExpo + add;
+  if (uGlow == 1) for (int i = 0; i < 6; i++) {
+    if (i >= uN) break;
+    if (uLV[i].w <= 0.) continue;
+    vec2 dv = (uv - uLV[i].xy)*vec2(uAspect,1.);
+    float rr = dot(dv,dv);
+    col += uLC[i].rgb*min(uLP[i].w, 4.)*.35*(exp(-rr/.00006)*1.4 + exp(-rr/.0018)*.22)*uLV[i].z;
+  }
+  o = vec4(enc(tone(col)), 1.);
+}`;
+function sh(type, src){ const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+gl.bindAttribLocation(prog, 0, 'p'); gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+const U = {};
+for (const k of ['uImg','uDep','uLum','uNrm','uDepTx','uImgTx','uAspect','uF','uK','uExpo','uFlat','uSpec','uRough','uBump','uSky','uShadow','uView','uN','uHasN','uGlow','uLP','uLC','uLD','uLX','uLV']) U[k] = gl.getUniformLocation(prog, k);
+gl.uniform1i(U.uImg, 0); gl.uniform1i(U.uDep, 1); gl.uniform1i(U.uLum, 2); gl.uniform1i(U.uNrm, 3);
+function tex(unit, mip){ const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; }
+const T = {img: tex(0, true), dep: tex(1), lum: tex(2), nrm: tex(3)};
+const F32 = !!gl.getExtension('OES_texture_float_linear');
+function flipRows(a, w, h){ const o = new Float32Array(a.length); for (let y = 0; y < h; y++) o.set(a.subarray(y*w, y*w+w), (h-1-y)*w); return o; }
+function upFloat(unit, t, a, w, h){ gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, F32 ? gl.R32F : gl.R16F, w, h, 0, gl.RED, gl.FLOAT, flipRows(a, w, h)); }
+
+/* ---------- state and helpers ---------- */
+const S = {img:null, iw:1, ih:1, name:'anh', dep:null, depRaw:null, dw:1, dh:1, view:0, hold:false, lights:[], sel:-1, hasN:false, hasD:false, pts:null,
+  slot:{image:null, depth:null, normal:null}, ren:-1};
+const FOV = 55*DEG, F = 0.5/Math.tan(FOV/2);
+const TYPES = {point:'Đèn điểm', spot:'Đèn rọi', area:'Đèn vùng', sun:'Mặt trời'};
+const ICON = {point:'<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="5" fill="currentColor"/></svg>',
+  spot:'<svg viewBox="0 0 20 20"><path d="M10 2 L4 17 H16 Z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+  area:'<svg viewBox="0 0 20 20"><rect x="3" y="5" width="14" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+  sun:'<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="4.5" fill="currentColor"/><path d="M10 1v3M10 16v3M1 10h3M16 10h3" stroke="currentColor" stroke-width="1.6"/></svg>'};
+const SV = p => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const IC = {eye: SV('<path d="M1.8 10S4.8 4.8 10 4.8 18.2 10 18.2 10 15.2 15.2 10 15.2 1.8 10 1.8 10Z"/><circle cx="10" cy="10" r="2.5"/>'),
+  eyeOff: SV('<path d="M1.8 10S4.8 4.8 10 4.8 18.2 10 18.2 10 15.2 15.2 10 15.2 1.8 10 1.8 10Z" opacity=".55"/><path d="M3.5 16.5 16.5 3.5"/>'),
+  dup: SV('<rect x="7" y="7" width="9.5" height="9.5" rx="2"/><path d="M13 7V5a1.5 1.5 0 0 0-1.5-1.5h-6A1.5 1.5 0 0 0 4 5v6a1.5 1.5 0 0 0 1.5 1.5H7"/>'),
+  del: SV('<path d="M3.5 5.5h13M8 5.5V3.8h4v1.7M5.3 5.5l.8 11h7.8l.8-11M8.5 8.5v5M11.5 8.5v5"/>')};
+const KELVIN = [[1900,'Nến'],[2700,'Sợi đốt'],[3500,'Ấm'],[5000,'Trắng'],[6500,'Ban ngày'],[9000,'Lạnh']];
+const SUNS = {dawn:{az:-75, el:6, k:2300, I:1.3, n:'Bình minh'}, noon:{az:25, el:68, k:5800, I:1.4, n:'Buổi trưa'}, dusk:{az:70, el:5, k:2000, I:1.3, n:'Hoàng hôn'}, moon:{az:-30, el:35, k:9500, I:.5, n:'Ánh trăng'}};
+const SLOTS = ['image','depth','normal'], SLOTNAME = {image:'ảnh gốc', depth:'map độ sâu', normal:'map pháp tuyến'};
+const lin = v => { v /= 255; return v <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4; };
+const hex2lin = h => [1,3,5].map(i => lin(parseInt(h.substr(i,2),16)));
+const val = id => parseFloat($(id).value);
+const norm = v => { const l = Math.hypot(v[0],v[1],v[2]) || 1; return [v[0]/l, v[1]/l, v[2]/l]; };
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function kelvin(k){ const t = k/100; let r, g, b;
+  if (t <= 66) { r = 255; g = 99.4708025861*Math.log(t) - 161.1195681661; b = t <= 19 ? 0 : 138.5177312231*Math.log(t-10) - 305.0447927307; }
+  else { r = 329.698727446*Math.pow(t-60, -.1332047592); g = 288.1221695283*Math.pow(t-60, -.0755148492); b = 255; }
+  const c = v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0'); return '#' + c(r) + c(g) + c(b); }
+function blur(a, w, h, r){ const t = new Float32Array(a.length), o = new Float32Array(a.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, n = 0; for (let k = -r; k <= r; k++) { const xx = x+k; if (xx >= 0 && xx < w) { s += a[y*w+xx]; n++; } } t[y*w+x] = s/n; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, n = 0; for (let k = -r; k <= r; k++) { const yy = y+k; if (yy >= 0 && yy < h) { s += t[yy*w+x]; n++; } } o[y*w+x] = s/n; }
+  return o; }
+const asp = () => S.iw/S.ih;
+/* scene depth: the slider sets how many times farther the farthest point is than the nearest one */
+const ratio = () => 1.5*Math.pow(20, val('dr'));
+const Kd = () => 1/(ratio() - 1);
+const zOf = d => 1/(Kd() + d);
+function sampleDep(u, v){ if (!S.dep) return .5; const x = Math.min(S.dw-1, Math.max(0, Math.round(u*(S.dw-1)))), y = Math.min(S.dh-1, Math.max(0, Math.round((1-v)*(S.dh-1)))); return S.dep[y*S.dw+x]; }
+const surfZ = (u, v) => zOf(sampleDep(u, v));
+const worldAt = (u, v, z) => [(u-.5)*asp()/F*z, (v-.5)/F*z, z];
+const toUV = (x, y, z) => [x*F/(Math.max(z, 1e-3)*asp()) + .5, y*F/Math.max(z, 1e-3) + .5];
+const zFar = () => 1/Kd();
+const flash = t => { setStatus(t); clearTimeout(flash.t); flash.t = setTimeout(mapStatus, 4000); };
+const host = window.rilightHost || null; // set by the desktop app
+
+/* ---------- image and maps ---------- */
+function setImage(src, name){
+  const MAX = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE));
+  let w = src.naturalWidth || src.width, h = src.naturalHeight || src.height;
+  const k = Math.min(1, MAX/Math.max(w,h)); w = Math.round(w*k); h = Math.round(h*k);
+  const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(src, 0, 0, w, h);
+  S.img = c; S.iw = w; S.ih = h; S.name = cleanName(name); S.hasN = false;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.img); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.generateMipmap(gl.TEXTURE_2D);
+  const lw = Math.max(8, Math.round(w/8)), lh = Math.max(8, Math.round(h/8));
+  const s = document.createElement('canvas'); s.width = lw; s.height = lh; const sc = s.getContext('2d'); sc.drawImage(c, 0, 0, lw, lh);
+  const px = sc.getImageData(0, 0, lw, lh).data, L = new Float32Array(lw*lh);
+  for (let i = 0; i < lw*lh; i++) L[i] = .2126*lin(px[i*4]) + .7152*lin(px[i*4+1]) + .0722*lin(px[i*4+2]);
+  upFloat(2, T.lum, blur(blur(L, lw, lh, 3), lw, lh, 3), lw, lh);
+  showStage(); layout();
+}
+function cleanName(n){ n = String(n || 'anh').replace(/\.[^.]+$/, '').replace(/[_\- ]?(image|img|color|colour|rgb)$/i, ''); return n.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() || 'anh'; }
+function showStage(){ const on = !!S.img; $('frame').hidden = !on; $('empty').hidden = on; $('hint').hidden = !on; $('exportBtn').disabled = !on; $('saveProj').disabled = !on; document.querySelector('.topwrap').hidden = !on; if (!on) $('flatBadge').hidden = true; }
+function flatDepth(){ S.hasD = false; S.depRaw = new Float32Array([.5, .5, .5, .5]); S.dw = 2; S.dh = 2; smoothDepth(); $('flatBadge').hidden = !S.img; }
+function setDepth(a, w, h){
+  const s = Float32Array.from(a).sort(), lo = s[Math.floor(s.length*.01)], hi = s[Math.floor(s.length*.99)], r = Math.max(1e-6, hi-lo);
+  const d = new Float32Array(a.length); for (let i = 0; i < a.length; i++) d[i] = Math.min(1, Math.max(0, (a[i]-lo)/r));
+  S.hasD = true; S.depRaw = d; S.dw = w; S.dh = h; $('flatBadge').hidden = true; smoothDepth();
+}
+function smoothDepth(){
+  const r = S.hasD ? Math.round(val('smooth')) : 0;
+  S.dep = r > 0 ? blur(blur(S.depRaw, S.dw, S.dh, r), S.dw, S.dh, r) : S.depRaw;
+  upFloat(1, T.dep, S.dep, S.dw, S.dh); S.pts = null; refreshOut(); draw();
+}
+function depthFromImage(img){
+  const w = Math.min(1600, img.naturalWidth), h = Math.max(1, Math.round(w*img.naturalHeight/img.naturalWidth));
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(img, 0, 0, w, h);
+  const px = x.getImageData(0, 0, w, h).data, d = new Float32Array(w*h), inv = $('inv').checked;
+  for (let i = 0; i < w*h; i++) { const v = (px[i*4]+px[i*4+1]+px[i*4+2])/765; d[i] = inv ? 1-v : v; }
+  setDepth(d, w, h);
+}
+function setNormal(img){
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, T.nrm); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
+  S.hasN = true;
+}
+function applyMaps(){
+  if (!S.img) return;
+  if (S.slot.depth) depthFromImage(S.slot.depth.img); else flatDepth();
+  if (S.slot.normal) setNormal(S.slot.normal.img); else S.hasN = false;
+  refreshOut(); draw();
+}
+function mapStatus(){
+  setStatus(S.img ? (S.iw + '×' + S.ih + ' · độ sâu: ' + (S.hasD ? 'có' : 'chưa có (coi là mặt phẳng)') + ' · pháp tuyến: ' + (S.hasN ? 'có' : 'tính từ độ sâu'))
+    : (S.slot.depth || S.slot.normal) ? 'Đã có map, giờ thêm ảnh gốc vào ô Image.' : 'Chưa có ảnh.');
+}
+
+/* ---------- the three slots ---------- */
+const isImgFile = f => /^image\//.test(f.type || '') || /\.(png|jpe?g|webp|bmp|gif|avif|tiff?)$/i.test(f.name || '');
+const isProj = f => /\.rilight(\.zip)?$/i.test(f.name || '') || /\.zip$/i.test(f.name || '');
+const loadImg = blob => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('Không đọc được ảnh "' + (blob.name || '') + '".')); im.src = URL.createObjectURL(blob); });
+const aspOf = im => im.naturalWidth/im.naturalHeight;
+function renderSlots(){
+  for (const t of $('tiles').children) {
+    const s = S.slot[t.dataset.slot]; t.classList.toggle('has', !!s);
+    const im = t.querySelector('img'); if (s) { if (im.src !== s.url) im.src = s.url; } else im.removeAttribute('src');
+    t.title = s ? s.name + ' · bấm để thay, hoặc trỏ vào rồi Ctrl+V' : 'Bấm để chọn tệp, hoặc trỏ vào rồi Ctrl+V';
+  }
+}
+/* entries: [[slot, file]]; files are kept as given so a project saves the originals */
+async function setSlots(entries, quiet){
+  busy('Đang đọc ảnh…'); const warn = [];
+  try {
+    for (const [k, f] of entries) {
+      const img = await loadImg(f), old = S.slot[k];
+      if (old) URL.revokeObjectURL(old.url);
+      S.slot[k] = {blob: f, name: f.name || (k + '.png'), img, url: img.src};
+    }
+    const hasImage = entries.some(([k]) => k === 'image');
+    if (hasImage) {
+      setImage(S.slot.image.img, S.slot.image.name);
+      for (const k of ['depth','normal']) { const s = S.slot[k]; if (s && !entries.some(([e]) => e === k) && Math.abs(aspOf(s.img)/asp() - 1) > .03) { URL.revokeObjectURL(s.url); S.slot[k] = null; warn.push('đã bỏ ' + SLOTNAME[k] + ' cũ vì khác tỉ lệ ảnh mới'); } }
+    }
+    if (S.img) for (const k of ['depth','normal']) { const s = S.slot[k]; if (s && entries.some(([e]) => e === k) && Math.abs(aspOf(s.img)/asp() - 1) > .03) warn.push(SLOTNAME[k] + ' khác tỉ lệ với ảnh, có thể bị lệch'); }
+    if (S.img) {
+      const nrmNew = entries.some(([k]) => k === 'normal');
+      applyMaps();
+      if (nrmNew) { $('useN').checked = true; $('bump').value = 0; refreshOut(); }
+      if (!S.lights.length) { S.lights = [newLight('point')]; S.sel = 0; }
+    }
+  } catch (e) { warn.push(e.message); }
+  busy(''); renderSlots(); refreshLights(); mapStatus();
+  if (warn.length && !quiet) flash('Lưu ý: ' + warn.join('; ') + '.');
+}
+function clearSlot(k){
+  const s = S.slot[k]; if (!s) return; URL.revokeObjectURL(s.url); S.slot[k] = null;
+  if (k === 'image') { S.img = null; S.lights = []; S.sel = -1; showStage(); layout(); }
+  else if (S.img) { if (k === 'normal' && val('bump') === 0) $('bump').value = .15; applyMaps(); }
+  renderSlots(); refreshLights(); mapStatus();
+}
+const slotByName = f => /normal|nrm/i.test(f.name || '') ? 'normal' : /depth|disparity/i.test(f.name || '') ? 'depth' : null;
+async function openFiles(files){
+  files = [...files];
+  const proj = files.find(isProj); if (proj) return openProject(proj);
+  const imgs = files.filter(isImgFile); if (!imgs.length) { flash('Không có tệp ảnh nào trong số đã thả.'); return; }
+  const used = new Set(), entries = [];
+  for (const k of ['normal','depth']) { const f = imgs.find(f => !used.has(f) && slotByName(f) === k); if (f) { used.add(f); entries.push([k, f]); } }
+  const pic = imgs.find(f => !used.has(f)); if (pic) entries.push(['image', pic]);
+  return setSlots(entries);
+}
+let hoverSlot = null, pickSlot = null;
+const firstEmpty = () => SLOTS.find(k => !S.slot[k]);
+for (const t of $('tiles').children) {
+  const k = t.dataset.slot;
+  t.addEventListener('pointerenter', () => { hoverSlot = k; });
+  t.addEventListener('pointerleave', () => { if (hoverSlot === k) hoverSlot = null; });
+  t.addEventListener('click', e => { if (e.target.closest('.x')) { e.stopPropagation(); clearSlot(k); return; } pickSlot = k; $('fileIn').click(); });
+  t.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickSlot = k; $('fileIn').click(); } });
+  t.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); t.classList.add('drag'); });
+  t.addEventListener('dragleave', () => t.classList.remove('drag'));
+  t.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); t.classList.remove('drag'); stage.classList.remove('over');
+    const fs = [...e.dataTransfer.files]; if (!fs.length) return;
+    if (fs.length > 1 || isProj(fs[0])) openFiles(fs); else if (isImgFile(fs[0])) setSlots([[k, fs[0]]]); else flash('Ô này chỉ nhận ảnh.'); });
+}
+$('fileIn').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f && pickSlot) setSlots([[pickSlot, f]]); });
+window.addEventListener('paste', e => {
+  if (e.target.tagName === 'INPUT' && /text|search/.test(e.target.type)) return;
+  const cd = e.clipboardData; if (!cd) return;
+  let files = [...cd.files]; if (!files.length) for (const it of cd.items) if (it.kind === 'file') { const f = it.getAsFile(); if (f) files.push(f); }
+  if (!files.length) return; e.preventDefault();
+  if (files.length > 1 || isProj(files[0])) { openFiles(files); return; }
+  const f = files[0]; if (!isImgFile(f)) { flash('Bộ nhớ tạm không có ảnh.'); return; }
+  const focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.slot : null;
+  const k = hoverSlot || focus || slotByName(f) || firstEmpty();
+  if (!k) { flash('Trỏ chuột vào ô cần thay (Image, Depth hoặc Normal) rồi dán lại.'); return; }
+  setSlots([[k, f]]);
+});
+
+/* ---------- lights ---------- */
+let uid = 0;
+function newLight(type){
+  const n = S.lights.filter(l => l.type === type).length + 1;
+  const L = {id: ++uid, type, name: TYPES[type] + ' ' + n, on: true, I: 2.4, R: .4, col: kelvin(2700), cone: 30, soft: .35, w: .3, h: .2, az: -40, el: 35};
+  if (type === 'sun') { L.I = 1; L.col = kelvin(4500); }
+  else {
+    const z = surfZ(.5, .62)*.8; [L.x, L.y, L.z] = worldAt(.5, .62, z);
+    const tz = surfZ(.5, .4); [L.tx, L.ty, L.tz] = worldAt(.5, .4, tz);
+    if (type === 'spot') { L.I = 3.5; L.col = kelvin(3500); }
+    if (type === 'area') { L.I = 3; L.col = kelvin(5600); }
+  }
+  return L;
+}
+function addLight(type){ if (S.lights.length >= MAXL || !S.img) return; S.lights.push(newLight(type)); S.sel = S.lights.length-1; refreshLights(); }
+function curLight(){ return S.lights[S.sel]; }
+function delLight(i){ S.lights.splice(i, 1); if (S.sel >= i) S.sel = Math.max(0, S.sel - 1); if (!S.lights.length) S.sel = -1; refreshLights(); }
+function dupLight(i){ if (S.lights.length >= MAXL) { flash('Tối đa 6 đèn.'); return; } const L = S.lights[i], c = {...L, id: ++uid, name: L.name + ' (bản sao)'};
+  if (c.type !== 'sun') { const [u, v] = toUV(c.x, c.y, c.z); [c.x, c.y, c.z] = worldAt(Math.min(.95, u + .05), v, c.z); }
+  S.lights.splice(i + 1, 0, c); S.sel = i + 1; refreshLights(); }
+function setDepthKeepUV(L, z){ const [u, v] = toUV(L.x, L.y, L.z); [L.x, L.y, L.z] = worldAt(u, v, Math.max(.05, z)); }
+function areaCorners(L){
+  const d = norm([L.tx-L.x, L.ty-L.y, L.tz-L.z]), rt = norm(cross(d, Math.abs(d[1]) > .95 ? [1,0,0] : [0,1,0])), up = cross(rt, d);
+  const hw = L.w*L.z*.5, hh = L.h*L.z*.5;
+  return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([a, b]) => [L.x + rt[0]*a*hw + up[0]*b*hh, L.y + rt[1]*a*hw + up[1]*b*hh, L.z + rt[2]*a*hw + up[2]*b*hh]);
+}
+
+/* light cards: double-click the name or press F2 to rename */
+function renderList(){
+  if (S.ren >= 0) return;
+  $('llist').innerHTML = S.lights.length ? S.lights.map((L, i) => `<li data-i="${i}" class="${i === S.sel ? 'sel' : ''}${L.on ? '' : ' off'}"><span class="ic" style="color:${esc(L.col)}">${ICON[L.type]}</span><span class="nm" title="Nhấp đúp hoặc F2 để đổi tên">${esc(L.name)}</span>`
+    + `<button class="ib" data-act="eye" title="${L.on ? 'Tắt đèn' : 'Bật đèn'}" aria-label="${L.on ? 'Tắt' : 'Bật'} ${esc(L.name)}">${L.on ? IC.eye : IC.eyeOff}</button>`
+    + `<button class="ib" data-act="dup" title="Nhân bản" aria-label="Nhân bản ${esc(L.name)}">${IC.dup}</button>`
+    + `<button class="ib" data-act="del" title="Xoá (Delete)" aria-label="Xoá ${esc(L.name)}">${IC.del}</button></li>`).join('')
+    : `<li class="none">${S.img ? 'Chưa có đèn. Chọn một loại ở trên để thêm.' : 'Thêm ảnh trước, rồi thêm đèn.'}</li>`;
+  for (const b of $('addRow').children) b.disabled = S.lights.length >= MAXL || !S.img;
+}
+function startRename(i){
+  const li = $('llist').querySelector(`li[data-i="${i}"]`); if (!li) return;
+  const L = S.lights[i], nm = li.querySelector('.nm'), inp = document.createElement('input');
+  inp.className = 'nmIn'; inp.value = L.name; inp.setAttribute('aria-label', 'Tên đèn'); nm.replaceWith(inp); S.ren = i; inp.focus(); inp.select();
+  let done = false;
+  const end = ok => { if (done) return; done = true; if (ok) { const v = inp.value.trim(); if (v) L.name = v.slice(0, 60); } S.ren = -1; renderList(); };
+  inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); });
+  inp.addEventListener('blur', () => end(true));
+  inp.addEventListener('click', e => e.stopPropagation());
+  inp.addEventListener('dblclick', e => e.stopPropagation());
+}
+
+/* properties of the selected light */
+function slider(k, label, min, max, step, v, fmt){ return `<div class="row"><span>${label}</span><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}"><output data-o="${k}">${fmt(v)}</output></div>`; }
+const F1 = v => (+v).toFixed(1), F2 = v => (+v).toFixed(2), DG = v => Math.round(v) + '°', PC = v => Math.round(v*100) + '%';
+function renderProps(){
+  const L = curLight(), P = $('props');
+  if (!L) { P.innerHTML = ''; return; }
+  let h = '<div class="chips">' + KELVIN.map(([k, n]) => `<button class="chip" data-kelvin="${k}"><span class="dot" style="background:${kelvin(k)}"></span>${n}</button>`).join('') + '</div>';
+  h += `<div class="colorrow"><input type="color" data-k="col" value="${esc(L.col)}" aria-label="Màu đèn"> Màu tuỳ chọn</div>`;
+  h += slider('I', 'Cường độ', 0, L.type === 'sun' ? 4 : 10, .05, L.I, F1);
+  if (L.type === 'sun') {
+    h += '<p class="note" style="margin-bottom:4px">Gợi ý sẵn:</p><div class="chips">' + Object.entries(SUNS).map(([k, s]) => `<button class="chip" data-sun="${k}">${s.n}</button>`).join('') + '</div>';
+  } else {
+    h += slider('z', 'Độ sâu', .1, Math.max(zView()*1.5, L.z).toFixed(2), .01, L.z.toFixed(2), F2);
+    if (L.type !== 'point') h += '<div class="btns"><button class="b sm" data-act="aim">Ngắm vào giữa ảnh</button></div>';
+    h += slider('R', 'Tầm chiếu', .05, 2, .01, L.R, F2);
+    if (L.type === 'spot') h += slider('cone', 'Góc chiếu', 3, 85, 1, L.cone, DG) + slider('soft', 'Mềm mép', 0, 1, .01, L.soft, PC);
+    if (L.type === 'area') h += slider('w', 'Rộng', .03, 1.5, .01, L.w, F2) + slider('h', 'Cao', .03, 1.5, .01, L.h, F2);
+    if (L.type !== 'point') h += '<p class="note">Kéo ô vuông nhỏ trên ảnh để đổi điểm đèn chiếu vào.</p>';
+  }
+  P.innerHTML = h;
+}
+function syncPropOutputs(){ const L = curLight(); if (!L) return; for (const o of $('props').querySelectorAll('[data-o]')) { const k = o.dataset.o, inp = $('props').querySelector(`[data-k="${k}"]`); if (inp && document.activeElement !== inp) inp.value = k === 'z' ? L.z.toFixed(2) : L[k]; o.textContent = ({I:F1, z:F2, R:F2, cone:DG, soft:PC, w:F2, h:F2})[k](L[k]); } }
+function refreshLights(){ renderList(); renderProps(); draw(); }
+
+/* ---------- overlay on the image ---------- */
+function drawOverlay(){
+  const W = frame.clientWidth, H = frame.clientHeight; ov.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  if (!S.img) { ov.innerHTML = ''; return; }
+  const P = (x, y, z) => { const [u, v] = toUV(x, y, z); return [u*W, (1-v)*H]; };
+  let g = '';
+  S.lights.forEach((L, i) => {
+    if (L.type === 'sun') return;
+    const sel = i === S.sel, op = L.on ? 1 : .4, [lx, ly] = P(L.x, L.y, L.z);
+    if (L.type !== 'point') {
+      const [tx, ty] = P(L.tx, L.ty, L.tz);
+      if (L.type === 'area') g += `<polygon points="${areaCorners(L).map(c => P(...c).join(',')).join(' ')}" fill="${esc(L.col)}" fill-opacity="${sel ? .18 : .08}" stroke="${sel ? '#fff' : esc(L.col)}" stroke-opacity="${op}" stroke-width="1.5"/>`;
+      g += `<line x1="${lx}" y1="${ly}" x2="${tx}" y2="${ty}" stroke="${sel ? '#fff' : 'rgba(255,255,255,.5)'}" stroke-width="1.2" stroke-dasharray="4 4" opacity="${op}"/>`;
+      g += `<rect class="h" data-kind="target" data-i="${i}" x="${tx-6}" y="${ty-6}" width="12" height="12" fill="rgba(0,0,0,.35)" stroke="${sel ? '#fff' : 'rgba(255,255,255,.6)'}" stroke-width="1.8" opacity="${op}"/>`;
+    }
+    g += `<circle class="h" data-kind="light" data-i="${i}" cx="${lx}" cy="${ly}" r="${sel ? 12 : 10}" fill="rgba(0,0,0,.25)" stroke="${sel ? '#fff' : 'rgba(255,255,255,.55)'}" stroke-width="${sel ? 2.2 : 1.6}" opacity="${op}"/>`;
+    g += `<circle cx="${lx}" cy="${ly}" r="4" fill="${esc(L.col)}" opacity="${op}" pointer-events="none"/>`;
+  });
+  ov.innerHTML = g;
+}
+
+/* ---------- the view box: top view, or the sun's sky dome when the sun is selected ---------- */
+function scenePoints(){ // scene seen from above, sky left out; also sets the view depth S.zView
+  if (S.pts) return S.pts;
+  const cols = 150, rows = 46, cut = S.hasD ? Math.max(.02, val('sky')) : -1, out = [], zs = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const u = (c+.5)/cols, v = (r+.5)/rows, d = sampleDep(u, v); if (d <= cut) continue; const z = zOf(d); out.push((u-.5)*asp()/F*z, z, v); zs.push(z); }
+  zs.sort((a, b) => a - b); S.zView = zs.length ? Math.max(.5, zs[Math.floor(zs.length*.97)]*1.15) : zFar();
+  return (S.pts = Float32Array.from(out));
+}
+const zView = () => { scenePoints(); return S.zView; };
+let TV = null, SB = null;
+const sunMode = () => { const L = curLight(); return !!(L && L.type === 'sun'); };
+function drawTop(){
+  const b = topc.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = Math.max(10, Math.round(b.width*dpr)), H = Math.max(10, Math.round(b.height*dpr));
+  if (topc.width !== W || topc.height !== H) { topc.width = W; topc.height = H; }
+  const x = topc.getContext('2d'); x.clearRect(0, 0, W, H);
+  const sm = sunMode(); $('toplab').textContent = sm ? 'Hướng mặt trời' : 'Nhìn từ trên · kéo chấm để đổi độ sâu';
+  topc.style.cursor = sm ? 'pointer' : 'crosshair';
+  if (!S.img) return;
+  if (sm) { drawSunDome(x, W, H, dpr, curLight()); return; }
+  const zMax = zView(), xMax = asp()/(2*F)*zMax, pad = 14*dpr;
+  const s = Math.min((W - 2*pad)/(2*xMax), (H - 2*pad)/zMax), cx = W/2, by = H - pad;
+  TV = {s, cx, by, dpr, pad};
+  const X = wx => cx + wx*s, Y = wz => by - wz*s;
+  x.strokeStyle = 'rgba(255,255,255,.18)'; x.lineWidth = dpr; x.beginPath(); x.moveTo(cx, by); x.lineTo(X(-xMax), Y(zMax)); x.moveTo(cx, by); x.lineTo(X(xMax), Y(zMax)); x.stroke();
+  const pts = scenePoints(), dot = 1.6*dpr;
+  for (let i = 0; i < pts.length; i += 3) { const v = pts[i+2]; x.fillStyle = `rgba(${150+60*v|0},${165+50*v|0},${190+40*v|0},.28)`; x.fillRect(X(pts[i]) - dot/2, Y(pts[i+1]) - dot/2, dot, dot); }
+  x.fillStyle = '#ecebe6'; x.beginPath(); x.moveTo(cx, by - 7*dpr); x.lineTo(cx - 7*dpr, by + 5*dpr); x.lineTo(cx + 7*dpr, by + 5*dpr); x.fill();
+  S.lights.forEach((L, i) => {
+    if (L.type === 'sun') return;
+    const sel = i === S.sel; x.globalAlpha = L.on ? 1 : .4;
+    if (L.type !== 'point') { x.strokeStyle = 'rgba(255,255,255,.45)'; x.setLineDash([3*dpr, 3*dpr]); x.lineWidth = dpr; x.beginPath(); x.moveTo(X(L.x), Y(L.z)); x.lineTo(X(L.tx), Y(L.tz)); x.stroke(); x.setLineDash([]); }
+    if (L.type === 'area') { const c = areaCorners(L); x.strokeStyle = L.col; x.lineWidth = 2*dpr; x.beginPath(); x.moveTo(X(c[0][0]), Y(c[0][2])); x.lineTo(X(c[1][0]), Y(c[1][2])); x.stroke(); }
+    const ly = Math.max(pad*.5, Y(L.z)), lx = Math.min(W - pad*.5, Math.max(pad*.5, X(L.x)));
+    x.fillStyle = L.col; x.beginPath(); x.arc(lx, ly, (sel ? 7 : 5)*dpr, 0, 7); x.fill();
+    if (sel) { x.strokeStyle = '#fff'; x.lineWidth = 1.8*dpr; x.stroke(); }
+    if (ly !== Y(L.z)) { x.fillStyle = '#fff'; x.font = 11*dpr + 'px sans-serif'; x.textAlign = 'center'; x.fillText('xa hơn', lx, ly + 18*dpr); }
+  });
+  x.globalAlpha = 1;
+}
+function drawSunDome(x, W, H, dpr, L){
+  const R = Math.min(W*.42, H/2 - 22*dpr), cx = W/2, cy = H/2 + dpr; SB = {cx, cy, R, dpr};
+  x.fillStyle = '#16171b'; x.beginPath(); x.arc(cx, cy, R, 0, 7); x.fill();
+  x.strokeStyle = '#33363d'; x.lineWidth = dpr; for (const f of [1, 2/3, 1/3]) { x.beginPath(); x.arc(cx, cy, R*f, 0, 7); x.stroke(); }
+  x.beginPath(); x.moveTo(cx-R, cy); x.lineTo(cx+R, cy); x.moveTo(cx, cy-R); x.lineTo(cx, cy+R); x.stroke();
+  x.font = 11*dpr + 'px "Segoe UI",sans-serif'; x.fillStyle = '#9b9da4'; x.textAlign = 'center';
+  x.fillText('sau cảnh', cx, cy - R - 6*dpr); x.fillText('phía camera', cx, cy + R + 14*dpr);
+  x.textAlign = 'right'; x.fillText('kéo chấm để đổi', W - 8*dpr, H - 8*dpr);
+  x.textAlign = 'right'; x.fillStyle = '#ecebe6'; x.fillText('Hướng ' + Math.round(L.az) + '°', W - 8*dpr, 16*dpr); x.fillText('Cao ' + Math.round(L.el) + '°', W - 8*dpr, 31*dpr);
+  const r = (1 - L.el/90)*R, a = L.az*DEG, px = cx + Math.sin(a)*r, py = cy + Math.cos(a)*r;
+  x.strokeStyle = L.col; x.globalAlpha = .5; x.lineWidth = 1.5*dpr; x.beginPath(); x.moveTo(cx, cy); x.lineTo(px, py); x.stroke(); x.globalAlpha = 1;
+  x.fillStyle = L.col; x.strokeStyle = '#fff'; x.lineWidth = 2*dpr; x.beginPath(); x.arc(px, py, 7*dpr, 0, 7); x.fill(); x.stroke();
+}
+let tdrag = -1;
+function topPick(e){ const b = topc.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1); return [(e.clientX-b.left)*d, (e.clientY-b.top)*d]; }
+function sunSet(e){ const L = curLight(); if (!L || L.type !== 'sun' || !SB) return; const [px, py] = topPick(e), dx = (px - SB.cx)/SB.R, dy = (py - SB.cy)/SB.R;
+  const r = Math.min(1, Math.hypot(dx, dy)); L.el = Math.min(89, Math.round((1-r)*90)); L.az = Math.round(Math.atan2(dx, dy)/DEG); draw(); }
+topc.addEventListener('pointerdown', e => {
+  if (!S.img) return;
+  if (sunMode()) { tdrag = -2; topc.setPointerCapture(e.pointerId); sunSet(e); return; }
+  if (!TV) return; const [px, py] = topPick(e);
+  let best = -1, bd = 14*TV.dpr;
+  S.lights.forEach((L, i) => { if (L.type === 'sun') return; const d = Math.hypot(TV.cx + L.x*TV.s - px, Math.max(TV.pad*.5, TV.by - L.z*TV.s) - py); if (d < bd) { bd = d; best = i; } });
+  if (best < 0 && curLight()) best = S.sel;
+  if (best < 0) return;
+  if (best !== S.sel) { S.sel = best; renderList(); renderProps(); }
+  tdrag = best; topc.setPointerCapture(e.pointerId); topMove(e);
+});
+function topMove(e){ if (tdrag === -2) { sunSet(e); return; } if (tdrag < 0) return; const L = S.lights[tdrag], [px, py] = topPick(e); L.x = (px - TV.cx)/TV.s; L.z = Math.max(.05, (TV.by - py)/TV.s); syncPropOutputs(); draw(); }
+topc.addEventListener('pointermove', topMove);
+for (const ev of ['pointerup','pointercancel']) topc.addEventListener(ev, () => { tdrag = -1; });
+
+/* ---------- render ---------- */
+let raf = 0;
+function draw(){ if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(true); drawOverlay(); drawTop(); }); }
+function render(glow){
+  if (!S.img || !S.dep) return;
+  gl.viewport(0, 0, cv.width, cv.height);
+  gl.uniform2f(U.uDepTx, 1/S.dw, 1/S.dh); gl.uniform2f(U.uImgTx, 1/S.iw, 1/S.ih);
+  gl.uniform1f(U.uAspect, asp()); gl.uniform1f(U.uF, F); gl.uniform1f(U.uK, Kd());
+  gl.uniform1f(U.uExpo, val('expo')); gl.uniform1f(U.uFlat, val('flat')); gl.uniform1f(U.uSpec, val('spec')); gl.uniform1f(U.uRough, val('rough')); gl.uniform1f(U.uBump, val('bump')); gl.uniform1f(U.uSky, S.hasD ? val('sky') : 0);
+  gl.uniform1i(U.uShadow, $('shad').checked && S.hasD ? 1 : 0); gl.uniform1i(U.uView, glow ? (S.hold ? 4 : S.view) : 0);
+  gl.uniform1i(U.uHasN, S.hasN && $('useN').checked ? 1 : 0); gl.uniform1i(U.uGlow, glow ? 1 : 0);
+  const LP = new Float32Array(MAXL*4), LC = new Float32Array(MAXL*4), LD = new Float32Array(MAXL*4), LX = new Float32Array(MAXL*4), LV = new Float32Array(MAXL*4);
+  let n = 0;
+  for (const L of S.lights) {
+    if (!L.on) continue; const c = hex2lin(L.col), o = n*4;
+    if (L.type === 'sun') { const a = L.az*DEG, el = L.el*DEG; LD.set([Math.sin(a)*Math.cos(el), Math.sin(el), -Math.cos(a)*Math.cos(el), 3], o); LP.set([0, 0, 0, L.I], o); LC.set([c[0], c[1], c[2], 1], o); n++; continue; }
+    const d = L.type === 'point' ? [0, 0, 1] : norm([L.tx-L.x, L.ty-L.y, L.tz-L.z]);
+    LP.set([L.x, L.y, L.z, L.I], o); LC.set([c[0], c[1], c[2], L.R*Math.max(.2, L.z)], o);
+    LD.set([d[0], d[1], d[2], {point:0, spot:1, area:2}[L.type]], o);
+    const co = Math.cos(L.cone*DEG), ci = Math.cos(L.cone*(1-L.soft*.95)*DEG);
+    LX.set([co, Math.max(ci, co + 1e-3), L.w*L.z*.5, L.h*L.z*.5], o);
+    const [u, v] = toUV(L.x, L.y, L.z), inside = u > -.1 && u < 1.1 && v > -.1 && v < 1.1 && L.z > .05;
+    LV.set([u, v, surfZ(u, v) < L.z*.98 ? .15 : 1, inside ? 1 : 0], o); n++;
+  }
+  gl.uniform1i(U.uN, n);
+  gl.uniform4fv(U.uLP, LP); gl.uniform4fv(U.uLC, LC); gl.uniform4fv(U.uLD, LD); gl.uniform4fv(U.uLX, LX); gl.uniform4fv(U.uLV, LV);
+  for (const [u, t] of [[0, T.img], [1, T.dep], [2, T.lum], [3, T.nrm]]) { gl.activeTexture(gl.TEXTURE0+u); gl.bindTexture(gl.TEXTURE_2D, t); }
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+function layout(){
+  if (!S.img) { drawTop(); drawOverlay(); return; }
+  const a = asp(), sw = stage.clientWidth - 24, sh2 = stage.clientHeight - 24;
+  const w = Math.max(50, Math.min(sw, sh2*a)), h = w/a;
+  frame.style.width = w + 'px'; frame.style.height = h + 'px';
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = Math.round(Math.min(S.iw, w*dpr)); cv.height = Math.round(cv.width/a); draw();
+}
+new ResizeObserver(layout).observe(stage);
+new ResizeObserver(drawTop).observe(topc);
+
+/* ---------- saving files: desktop app, artifact viewer, or a plain browser ---------- */
+let DL = null;
+try { if (!host && window.claude && typeof window.claude.use === 'function') window.claude.use('downloads').then(d => { DL = d; }, () => {}); } catch (e) {}
+function showModal(b){ $('mImg').src = URL.createObjectURL(b); $('modal').hidden = false; }
+async function saveFile(kind, name, blob){
+  if (host) {
+    try { const p = await host.save(kind, name, new Uint8Array(await blob.arrayBuffer())); if (p) flash('Đã lưu ' + p); } catch (e) { flash('Không lưu được: ' + e.message); }
+    return;
+  }
+  if (DL) {
+    let fname = name;
+    for (let tries = 0; tries < 2; tries++) {
+      try { await DL.save({filename: fname, data: blob}); flash('Đã lưu ' + fname); return; }
+      catch (e) {
+        const c = e && e.code;
+        if (c === 'rejected_extension' && kind === 'project' && tries === 0) { fname = name + '.zip'; continue; }
+        if (c === 'declined') { flash('Đã huỷ lưu.'); return; }
+        if (c === 'rate_limited') { flash('Đang có hộp thoại lưu khác, thử lại sau giây lát.'); return; }
+        break;
+      }
+    }
+  }
+  const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  if (kind === 'png') showModal(blob); else setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+function renderFull(){ // full resolution, no light orbs
+  return new Promise(res => {
+    const pw = cv.width, ph = cv.height; busy('Đang dựng ảnh ' + S.iw + '×' + S.ih + '…');
+    cv.width = S.iw; cv.height = S.ih; render(false);
+    cv.toBlob(b => { cv.width = pw; cv.height = ph; draw(); busy(''); res(b); }, 'image/png');
+  });
+}
+async function exportPNG(){
+  if (!S.img) return;
+  const b = await renderFull(); if (!b) { setStatus('Không xuất được ảnh (ảnh quá lớn cho card đồ hoạ).'); return; }
+  saveFile('png', S.name + '_RiLight.png', b);
+}
+async function copyResult(){
+  if (!S.img) return;
+  const b = await renderFull(); if (!b) return;
+  try {
+    if (host && host.copyImage) await host.copyImage(new Uint8Array(await b.arrayBuffer()));
+    else await navigator.clipboard.write([new ClipboardItem({'image/png': b})]);
+    flash('Đã chép ảnh kết quả vào bộ nhớ tạm.');
+  } catch (e) { flash('Trang này không được phép chép ảnh vào bộ nhớ tạm; hãy dùng "Xuất ảnh PNG".'); }
+}
+$('mClose').addEventListener('click', () => { $('modal').hidden = true; });
+
+/* ---------- project file .rilight: a zip holding the original files plus project.json ---------- */
+const SETTINGS = ['dr','sky','smooth','expo','flat','spec','rough','bump'], CHECKS = ['inv','useN','shad'];
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = u => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipStore(files){
+  const enc = new TextEncoder(), parts = [], cd = []; let off = 0;
+  for (const f of files) {
+    const nm = enc.encode(f.name), n = f.data.length, crc = crc32(f.data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(12, 0x21, true);
+    h.setUint32(14, crc, true); h.setUint32(18, n, true); h.setUint32(22, n, true); h.setUint16(26, nm.length, true);
+    parts.push(h, nm, f.data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(14, 0x21, true);
+    c.setUint32(16, crc, true); c.setUint32(20, n, true); c.setUint32(24, n, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+    cd.push(c, nm); off += 30 + nm.length + n;
+  }
+  const size = cd.reduce((s, p) => s + p.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...cd, e], {type: 'application/zip'});
+}
+async function unzip(blob){
+  const u = new Uint8Array(await blob.arrayBuffer()), dv = new DataView(u.buffer), dec = new TextDecoder(), out = {};
+  let e = -1; for (let i = u.length - 22; i >= Math.max(0, u.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('Đây không phải tệp dự án RiLight.');
+  let p = dv.getUint32(e + 16, true); const n = dv.getUint16(e + 10, true);
+  for (let k = 0; k < n; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('Tệp dự án bị hỏng.');
+    const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+    const name = dec.decode(u.subarray(p + 46, p + 46 + nl)), ds = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true);
+    let data = u.subarray(ds, ds + size);
+    if (method === 8) data = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else if (method !== 0) throw new Error('Tệp dự án dùng kiểu nén không hỗ trợ.');
+    out[name.replace(/^.*\//, '')] = data; p += 46 + nl + xl + cl;
+  }
+  return out;
+}
+const extOf = (s, def) => { const t = ({'image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/gif':'gif','image/bmp':'bmp','image/avif':'avif','image/tiff':'tif'})[s.blob.type]; if (t) return t; const m = /\.([a-z0-9]{2,5})$/i.exec(s.name || ''); return m ? m[1].toLowerCase() : def; };
+async function saveProject(){
+  if (!S.img) { flash('Chưa có ảnh để lưu.'); return; }
+  const files = [], map = {};
+  for (const k of SLOTS) { const s = S.slot[k]; if (!s) continue; const fn = k + '.' + extOf(s, 'png'); map[k] = {file: fn, name: s.name}; files.push({name: fn, data: new Uint8Array(await s.blob.arrayBuffer())}); }
+  const settings = {}; for (const id of SETTINGS) settings[id] = val(id); for (const id of CHECKS) settings[id] = $(id).checked;
+  const proj = {app: 'RiLight', version: 1, name: S.name, files: map, settings, view: S.view, sel: S.sel,
+    lights: S.lights.map(L => { const o = {...L}; delete o.id; return o; })};
+  files.unshift({name: 'project.json', data: new TextEncoder().encode(JSON.stringify(proj, null, 1))});
+  await saveFile('project', S.name + '.rilight', zipStore(files));
+}
+async function openProject(file){
+  busy('Đang mở dự án…');
+  try {
+    const z = await unzip(file), pj = z['project.json'];
+    if (!pj) throw new Error('Tệp không có project.json, không phải dự án RiLight.');
+    const P = JSON.parse(new TextDecoder().decode(pj)), entries = [];
+    for (const k of SLOTS) { const m = P.files && P.files[k]; if (m && z[m.file]) entries.push([k, new File([z[m.file]], m.name || m.file, {type: /png$/i.test(m.file) ? 'image/png' : /jpe?g$/i.test(m.file) ? 'image/jpeg' : ''})]); }
+    if (!entries.some(([k]) => k === 'image')) throw new Error('Dự án không có ảnh gốc.');
+    for (const k of SLOTS) if (S.slot[k]) { URL.revokeObjectURL(S.slot[k].url); S.slot[k] = null; }
+    const st = P.settings || {};
+    for (const id of SETTINGS) if (typeof st[id] === 'number') $(id).value = st[id];
+    for (const id of CHECKS) if (typeof st[id] === 'boolean') $(id).checked = st[id];
+    S.lights = (P.lights || []).slice(0, MAXL).filter(L => TYPES[L.type]).map(L => ({...L, id: ++uid, name: String(L.name || TYPES[L.type]).slice(0, 60), col: /^#[0-9a-f]{6}$/i.test(L.col) ? L.col : '#ffffff'}));
+    S.sel = S.lights.length ? Math.min(Math.max(0, P.sel | 0), S.lights.length - 1) : -1;
+    busy('');
+    await setSlots(entries, true);
+    for (const id of SETTINGS) if (typeof st[id] === 'number') $(id).value = st[id]; // setSlots may reset detail for a new normal map
+    if (typeof st.useN === 'boolean') $('useN').checked = st.useN;
+    S.name = cleanName(P.name || file.name.replace(/\.rilight(\.zip)?$/i, ''));
+    S.view = [0, 1, 2].includes(P.view) ? P.view : 0; for (const b of $('viewSeg').children) b.classList.toggle('on', +b.dataset.v === S.view);
+    smoothDepth(); refreshOut(); refreshLights(); flash('Đã mở dự án ' + (file.name || S.name) + '.');
+  } catch (e) { busy(''); flash(e.message); }
+}
+$('saveProj').addEventListener('click', saveProject);
+$('openProj').addEventListener('click', () => $('projIn').click());
+$('projIn').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openProject(f); });
+
+/* ---------- outputs ---------- */
+const FMT = {dr:() => { const r = ratio(); return (r < 10 ? r.toFixed(1) : Math.round(r)) + '×'; }, sky:v => v ? v.toFixed(3) : 'tắt', smooth:v => v + ' px', expo:PC, flat:PC, spec:F2, rough:F2, bump:F2};
+function refreshOut(){ for (const k in FMT) { const o = $(k+'O'); if (o) o.textContent = FMT[k](val(k)); } }
+
+/* ---------- events ---------- */
+for (const id of ['expo','flat','spec','rough','bump']) $(id).addEventListener('input', () => { refreshOut(); draw(); });
+$('sky').addEventListener('input', () => { refreshOut(); S.pts = null; draw(); });
+$('dr').addEventListener('input', () => { refreshOut(); S.pts = null; renderProps(); draw(); });
+$('smooth').addEventListener('input', () => { if (S.depRaw) smoothDepth(); });
+for (const id of ['shad','useN']) $(id).addEventListener('change', draw);
+$('inv').addEventListener('change', () => { if (S.slot.depth && S.img) { depthFromImage(S.slot.depth.img); mapStatus(); } });
+$('addRow').addEventListener('click', e => { const b = e.target.closest('[data-add]'); if (b) addLight(b.dataset.add); });
+$('llist').addEventListener('click', e => {
+  const li = e.target.closest('li[data-i]'); if (!li) return; const i = +li.dataset.i, act = e.target.closest('[data-act]');
+  if (act) { const a = act.dataset.act;
+    if (a === 'eye') { S.lights[i].on = !S.lights[i].on; renderList(); draw(); }
+    if (a === 'dup') dupLight(i);
+    if (a === 'del') delLight(i);
+    return; }
+  if (i !== S.sel) { S.sel = i; renderList(); renderProps(); draw(); }
+});
+$('llist').addEventListener('dblclick', e => { const nm = e.target.closest('.nm'), li = e.target.closest('li[data-i]'); if (nm && li) { S.sel = +li.dataset.i; renderList(); renderProps(); draw(); startRename(S.sel); } });
+$('props').addEventListener('input', e => {
+  const k = e.target.dataset.k, L = curLight(); if (!k || !L) return;
+  if (k === 'col') { L.col = e.target.value; renderList(); draw(); return; }
+  const v = parseFloat(e.target.value);
+  if (k === 'z') setDepthKeepUV(L, v); else L[k] = v;
+  syncPropOutputs(); draw();
+});
+$('props').addEventListener('click', e => {
+  const L = curLight(); if (!L) return; const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.kelvin) { L.col = kelvin(+t.dataset.kelvin); renderList(); renderProps(); draw(); return; }
+  if (t.dataset.sun) { const s = SUNS[t.dataset.sun]; Object.assign(L, {az:s.az, el:s.el, I:s.I, col:kelvin(s.k)}); renderList(); renderProps(); draw(); return; }
+  if (t.dataset.act === 'aim') { const tz = surfZ(.5, .5); [L.tx, L.ty, L.tz] = worldAt(.5, .5, tz); draw(); }
+});
+$('viewSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.view = +b.dataset.v; for (const x of $('viewSeg').children) x.classList.toggle('on', x === b); draw(); });
+const holdOn = on => { S.hold = on; draw(); };
+$('hold').addEventListener('pointerdown', () => holdOn(true)); for (const ev of ['pointerup','pointerleave','pointercancel']) $('hold').addEventListener(ev, () => holdOn(false));
+$('reset').addEventListener('click', () => { for (const [id, v] of [['expo',1],['flat',.3],['spec',.35],['rough',.45],['bump',S.hasN ? 0 : .15],['dr',.545],['sky',.045],['smooth',2]]) $(id).value = v;
+  if (S.depRaw) smoothDepth(); S.lights = S.img ? [newLight('point')] : []; S.sel = S.lights.length ? 0 : -1; refreshOut(); refreshLights(); });
+$('exportBtn').addEventListener('click', exportPNG);
+stage.addEventListener('dragover', e => { e.preventDefault(); stage.classList.add('over'); });
+stage.addEventListener('dragleave', e => { if (!stage.contains(e.relatedTarget)) stage.classList.remove('over'); });
+stage.addEventListener('drop', e => { e.preventDefault(); stage.classList.remove('over'); if (e.dataTransfer.files.length) openFiles(e.dataTransfer.files); });
+$('panel').addEventListener('dragover', e => e.preventDefault());
+$('panel').addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) openFiles(e.dataTransfer.files); });
+/* remember which sections are open */
+const SEC_KEY = 'rilight.sections';
+try { const st = JSON.parse(localStorage.getItem(SEC_KEY) || '{}'); for (const d of document.querySelectorAll('details.sec')) if (d.dataset.sec in st) d.open = st[d.dataset.sec]; } catch (e) {}
+for (const d of document.querySelectorAll('details.sec')) d.addEventListener('toggle', () => { try { const st = {}; for (const x of document.querySelectorAll('details.sec')) st[x.dataset.sec] = x.open; localStorage.setItem(SEC_KEY, JSON.stringify(st)); } catch (e) {} drawTop(); });
+
+/* dragging on the image: light keeps its depth (world), target sticks to the surface */
+let drag = null;
+function uvOf(e){ const r = frame.getBoundingClientRect(); return [Math.min(1.2, Math.max(-.2, (e.clientX-r.left)/r.width)), Math.min(1.2, Math.max(-.2, 1-(e.clientY-r.top)/r.height))]; }
+frame.addEventListener('pointerdown', e => {
+  if (!S.img) return;
+  const h = e.target.closest('[data-kind]');
+  if (h) { S.sel = +h.dataset.i; drag = h.dataset.kind; renderList(); renderProps(); }
+  else { const L = curLight(); if (!L || L.type === 'sun') return; drag = 'light'; }
+  frame.setPointerCapture(e.pointerId); moveDrag(e);
+});
+function moveDrag(e){
+  if (!drag) return; const L = curLight(); if (!L || L.type === 'sun') return; const [u, v] = uvOf(e);
+  if (drag === 'light') [L.x, L.y] = worldAt(u, v, L.z);
+  else { const uu = Math.min(1, Math.max(0, u)), vv = Math.min(1, Math.max(0, v)); [L.tx, L.ty, L.tz] = worldAt(uu, vv, surfZ(uu, vv)); }
+  draw();
+}
+frame.addEventListener('pointermove', moveDrag);
+for (const ev of ['pointerup','pointercancel']) frame.addEventListener(ev, () => { drag = null; });
+frame.addEventListener('wheel', e => { const L = curLight(); if (!L || L.type === 'sun') return; e.preventDefault(); setDepthKeepUV(L, L.z*(e.deltaY > 0 ? 1.05 : 1/1.05)); syncPropOutputs(); draw(); }, {passive:false});
+window.addEventListener('keydown', e => {
+  if (/input|select|textarea/i.test(e.target.tagName) && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
+  const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if (mod && k === 's') { e.preventDefault(); saveProject(); return; }
+  if (mod && k === 'o') { e.preventDefault(); $('projIn').click(); return; }
+  if (mod && k === 'c' && !String(window.getSelection())) { e.preventDefault(); copyResult(); return; }
+  if (mod || e.altKey) return;
+  if (k === 'h') { $('app').classList.toggle('nopanel'); setTimeout(layout, 0); }
+  if (e.key === 'F2' && curLight()) { e.preventDefault(); const d = document.querySelector('details[data-sec="lights"]'); if (!d.open) d.open = true; startRename(S.sel); }
+  if (e.key === 'Delete' && curLight()) delLight(S.sel);
+});
+
+/* ---------- desktop app: version and self-update ---------- */
+if (host && host.version) {
+  host.version().then(v => { $('ver').textContent = v; }).catch(() => {});
+  $('updBtn').hidden = false;
+  const showUpd = s => { if (!s || s.state !== 'ready') return; $('updTxt').textContent = 'Đã tải xong RiLight ' + s.version + '. Bấm để dùng ngay, hoặc lần sau mở app là có bản mới.'; $('updNotes').textContent = s.notes || '(không có mô tả)'; $('upd').hidden = false; };
+  if (host.onUpdate) host.onUpdate(showUpd);
+  if (host.updateStatus) host.updateStatus().then(showUpd).catch(() => {});
+  $('updGo').addEventListener('click', () => { $('updGo').disabled = true; host.applyUpdate().catch(e => { $('updGo').disabled = false; flash('Không cập nhật được: ' + e); }); });
+  $('updBtn').addEventListener('click', async () => {
+    $('updBtn').disabled = true; flash('Đang kiểm tra cập nhật…');
+    try { const s = await host.checkUpdate();
+      if (s.state === 'ready') { showUpd(s); flash('Đã tải xong bản ' + s.version + '.'); }
+      else if (s.state === 'latest') flash('Bạn đang dùng bản mới nhất.');
+      else flash(s.message || 'Chưa có bản cập nhật.');
+    } catch (e) { flash('Không kiểm tra được cập nhật: ' + e); }
+    $('updBtn').disabled = false;
+  });
+}
+
+/* ---------- desktop app: files opened from Explorer ---------- */
+if (host && host.onOpen) { host.onOpen(f => openFiles([new File([f.data], f.name)])); if (host.ready) host.ready(); }
+
+/* ---------- start ---------- */
+refreshOut(); renderSlots(); refreshLights(); mapStatus(); showStage();
+}
+</script>
+</body>
+</html>
