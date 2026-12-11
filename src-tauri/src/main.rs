@@ -50,12 +50,17 @@ fn files_from<I: IntoIterator<Item = String>>(args: I, cwd: &Path) -> Vec<PathBu
         .collect()
 }
 
+/// Files handed to us by Explorer may be read; a project opened that way may also be saved back in place.
 fn allow_read(st: &Shared, files: &[PathBuf]) -> Vec<String> {
     let mut r = st.readable.lock().unwrap();
+    let mut w = st.writable.lock().unwrap();
     files
         .iter()
         .map(|p| {
             r.insert(p.clone());
+            if p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("rilight")).unwrap_or(false) {
+                w.insert(p.clone());
+            }
             p.to_string_lossy().into_owned()
         })
         .collect()
@@ -154,6 +159,11 @@ fn write_file(st: State<'_, Shared>, request: Request<'_>) -> Result<(), String>
         return Err("Không được phép ghi tệp này.".into());
     }
     fs::write(&p, data).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_fullscreen(window: WebviewWindow, on: bool) -> Result<(), String> {
+    window.set_fullscreen(on).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -328,6 +338,7 @@ fn main() {
             read_file,
             pick_save_path,
             write_file,
+            set_fullscreen,
             app_version,
             update_status,
             check_update,

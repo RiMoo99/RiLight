@@ -5,22 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RiLight</title>
 <meta name="claude:search" content="RiLight: chiếu sáng lại một bức ảnh từ map độ sâu và pháp tuyến đưa vào từ ngoài. Dán ảnh bằng Ctrl+V vào ba ô Image, Depth, Normal; thêm đèn điểm, đèn rọi, đèn vùng và mặt trời đặt theo toạ độ thế giới; lưu dự án .rilight và xuất ảnh PNG. Giao diện tối như bàn đèn studio. Còn gọi là relight, relighting, light rig.">
-<link rel="icon" href="data:,">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M21 41C15.5 37 12 31.5 12 25.5a20 20 0 0 1 40 0c0 6-3.5 11.5-9 15.5l-1.2 5.5H22.2Z' fill='%231d1e23' stroke='%23ffb35c' stroke-width='3'/%3E%3Cpath d='M17.5 26Q32 12.5 46.5 26Q32 39.5 17.5 26Z' fill='%23111214' stroke='%23ecebe6' stroke-width='2.4'/%3E%3Ccircle cx='32' cy='26' r='6.6' fill='%23ffb35c'/%3E%3Crect x='22.5' y='49' width='19' height='4' rx='2' fill='%239b9da4'/%3E%3Crect x='24' y='55' width='16' height='4' rx='2' fill='%239b9da4'/%3E%3C/svg%3E">
 <script>
 /* Desktop bridge (Tauri build of RiLight): gives the page the same small interface it uses everywhere else. */
 if (window.__TAURI__ && !window.rilightHost) (() => {
   const T = window.__TAURI__, inv = T.core.invoke;
   let go = null;
+  const write = (p, data) => inv('write_file', data, {headers: {'x-path': encodeURIComponent(p)}});
   window.rilightHost = {
-    save: async (kind, name, data) => {
-      const p = await inv('pick_save_path', {kind, name}); if (!p) return null;
-      await inv('write_file', data, {headers: {'x-path': encodeURIComponent(p)}}); return p;
-    },
+    save: async (kind, name, data) => { const p = await inv('pick_save_path', {kind, name}); if (!p) return null; await write(p, data); return p; },
+    saveTo: async (path, data) => { await write(path, data); return path; },
     onOpen: cb => {
-      go = async paths => { for (const p of paths || []) { try { const buf = await inv('read_file', {path: p}); cb({name: p.split(/[\\/]/).pop(), data: new Uint8Array(buf)}); } catch (e) { console.error(e); } } };
+      go = async paths => { for (const p of paths || []) { try { const buf = await inv('read_file', {path: p}); cb({name: p.split(/[\\/]/).pop(), path: p, data: new Uint8Array(buf)}); } catch (e) { console.error(e); } } };
       T.event.listen('open-paths', e => go(e.payload));
     },
     ready: async () => { if (go) go(await inv('take_pending')); },
+    setFullscreen: on => inv('set_fullscreen', {on}),
     version: () => inv('app_version'),
     updateStatus: () => inv('update_status'),
     checkUpdate: () => inv('check_update'),
@@ -34,111 +34,173 @@ if (window.__TAURI__ && !window.rilightHost) (() => {
    IDEA: một tấm ảnh đặt trên bàn đèn, đèn được dựng như trong Blender
    PICTURE: chính tấm ảnh đang được chiếu sáng, cộng khung nhìn từ trên của giàn đèn
    COLOUR and TYPE: than chì, vàng sợi đốt, xanh lạnh phụ; Segoe UI / system-ui
-   LAYOUT: ảnh trái, bảng điều khiển phải; dưới 900px xếp chồng */
-:root{color-scheme:dark;--bg:#111214;--panel:#191a1e;--line:#2b2d33;--ink:#ecebe6;--mute:#9b9da4;--acc:#ffb35c;--cool:#7fb2ff}
+   LAYOUT: đầu trang (logo, dự án), ảnh giữa, bảng điều khiển phải, thanh trạng thái dưới; giống RiFilmFilter */
+:root{color-scheme:dark;--bg:#111214;--panel:#191a1e;--bar:#15161a;--line:#2b2d33;--ink:#ecebe6;--mute:#9b9da4;--acc:#ffb35c;--cool:#7fb2ff}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,sans-serif;overflow:hidden}
 button,select,input{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+[hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <style>
-.app{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100%}
-.app.nopanel{grid-template-columns:minmax(0,1fr) 0}
-.stage{position:relative;display:grid;place-items:center;background:#0a0a0b;overflow:hidden}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template-rows:56px minmax(0,1fr) 28px;height:100%}
+.app.full{grid-template-columns:minmax(0,1fr) 0;grid-template-rows:0 minmax(0,1fr) 0}
+.app.full .top,.app.full .panel,.app.full .status,.app.full .hints{display:none}
+.app.full .stage{grid-column:1/-1}
+/* header */
+.top{grid-row:1;grid-column:1/-1;position:relative;z-index:8;display:flex;align-items:center;gap:11px;padding:0 14px;background:var(--bar);border-bottom:1px solid var(--line)}
+.logo{width:36px;height:36px;flex:none}
+.bt{display:grid;line-height:1.2}
+.bt b{font-size:15.5px;letter-spacing:.2px}
+.proj{display:flex;align-items:center;gap:5px;border:0;background:none;padding:1px 0;color:var(--mute);font-size:12.5px;cursor:pointer;text-align:left}
+.proj:hover,.proj[aria-expanded=true]{color:var(--ink)}
+.proj svg{width:10px;height:10px;flex:none}
+.proj .dot{color:var(--acc);font-size:9px}
+.topr{margin-left:auto;display:flex;align-items:center;gap:6px}
+.ib2{width:34px;height:34px;display:grid;place-items:center;border:0;border-radius:8px;background:none;color:var(--mute);cursor:pointer}
+.ib2:hover{background:#23252a;color:#fff}
+.ib2 svg{width:19px;height:19px}
+.menu{position:absolute;top:52px;left:58px;min-width:260px;background:#202227;border:1px solid #3a3d44;border-radius:10px;padding:6px;box-shadow:0 14px 36px rgba(0,0,0,.55);z-index:30}
+.menu button{display:flex;justify-content:space-between;gap:16px;width:100%;border:0;background:none;padding:7px 10px;border-radius:7px;cursor:pointer;font-size:13px;text-align:left}
+.menu button:hover:not(:disabled){background:#2d3036}
+.menu button:disabled{opacity:.4;cursor:default}
+.menu kbd{color:var(--mute);font:inherit;font-size:12px}
+.menu hr{border:0;border-top:1px solid var(--line);margin:5px 4px}
+/* status bar */
+.status{grid-row:3;grid-column:1/-1;display:flex;align-items:center;gap:6px;padding:0 14px;background:var(--bar);border-top:1px solid var(--line);color:var(--mute);font-size:12px;white-space:nowrap;overflow:hidden}
+.lnk{border:0;background:none;padding:0;color:var(--ink);font-size:12px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.lnk:hover{color:var(--acc)}
+.status .upd{color:var(--acc);font-weight:600}
+.status .sr{margin-left:auto;overflow:hidden;text-overflow:ellipsis}
+/* stage */
+.stage{grid-row:2;grid-column:1;display:flex;flex-direction:column;min-height:0;background:#0a0a0b}
+.view{position:relative;flex:1;min-height:0;display:grid;place-items:center;overflow:hidden}
 .frame{position:relative;touch-action:none;cursor:crosshair}
-.frame[hidden]{display:none}
 .frame canvas{display:block;width:100%;height:100%}
 #ov{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
 #ov .h{pointer-events:all;cursor:grab}
-.drop{position:absolute;inset:12px;display:none;place-items:center;background:rgba(17,18,20,.88);border:2px dashed var(--acc);border-radius:12px;font-weight:600;font-size:18px;z-index:3;text-align:center;padding:20px}
-.stage.over .drop{display:grid}
-.empty{position:absolute;display:grid;justify-items:center;gap:10px;color:var(--mute);text-align:center;padding:24px;max-width:460px}
-.empty[hidden]{display:none}
+.drop{position:absolute;inset:12px;display:none;place-items:center;background:rgba(17,18,20,.88);border:2px dashed var(--acc);border-radius:12px;font-weight:600;font-size:18px;z-index:4;text-align:center;padding:20px}
+.view.over .drop{display:grid}
+.empty{position:absolute;display:grid;justify-items:center;gap:10px;color:var(--mute);text-align:center;padding:24px;max-width:470px}
 .empty b{color:var(--ink);font-size:17px}
-.empty .k{display:inline-block;border:1px solid #3a3d44;border-bottom-width:2px;border-radius:5px;padding:0 6px;font-size:12.5px;color:var(--ink)}
-.busy{position:absolute;left:14px;bottom:14px;background:rgba(10,10,11,.85);border:1px solid var(--line);padding:6px 10px;border-radius:8px;font-size:13px;display:none;z-index:2}
+.k{display:inline-block;border:1px solid #3a3d44;border-bottom-width:2px;border-radius:5px;padding:0 6px;font-size:12px;color:var(--ink);line-height:1.5}
+.info{position:absolute;left:12px;top:10px;z-index:3;max-width:calc(100% - 300px);background:rgba(10,10,11,.72);border:1px solid #26282d;padding:3px 9px;border-radius:7px;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.info span{color:var(--mute)}
+.info em{color:var(--acc);font-style:normal}
+.badge{position:absolute;right:12px;top:10px;z-index:3;background:rgba(255,179,92,.92);color:#1b1206;font-weight:600;font-size:12.5px;padding:3px 10px;border-radius:7px}
+.busy{position:absolute;left:12px;bottom:12px;z-index:3;background:rgba(10,10,11,.85);border:1px solid var(--line);padding:6px 10px;border-radius:8px;font-size:13px;display:none}
 .busy.on{display:block}
-.hint{position:absolute;left:14px;top:12px;color:var(--mute);font-size:12.5px;background:rgba(10,10,11,.6);padding:3px 8px;border-radius:6px;max-width:calc(100% - 28px)}
-.hint[hidden]{display:none}
-.badge{position:absolute;right:14px;top:12px;background:rgba(255,179,92,.92);color:#1b1206;font-weight:600;font-size:12.5px;padding:4px 10px;border-radius:8px}
-.badge[hidden]{display:none}
-@media(max-width:900px){body{overflow:auto}.app{grid-template-columns:minmax(0,1fr);height:auto}.stage{min-height:56vh}.panel{border-left:0;border-top:1px solid var(--line)}}
+.toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:6;background:rgba(30,31,36,.96);border:1px solid #3d4048;padding:7px 13px;border-radius:9px;font-size:13px;max-width:min(92%,600px);text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.hints{flex:none;min-height:30px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:3px 14px;padding:4px 14px;border-top:1px solid #1d1e22;color:var(--mute);font-size:12px;text-align:center}
+.hints .k{font-size:11px;padding:0 5px;margin-right:3px}
+@media(max-width:900px){body{overflow:auto}.app{grid-template-columns:minmax(0,1fr);grid-template-rows:56px 62vh auto 28px;height:auto}.panel{grid-row:3!important;grid-column:1!important;border-left:0!important;border-top:1px solid var(--line)}.status{grid-row:4}}
 </style>
 <div class="app" id="app">
-  <main class="stage" id="stage">
-    <div class="frame" id="frame" hidden><canvas id="cv" aria-label="Ảnh đang được chiếu sáng lại"></canvas><svg id="ov"></svg></div>
-    <div class="empty" id="empty">
-      <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#6d7078" stroke-width="1.4"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/></svg>
-      <b>Dán ảnh vào để bắt đầu</b>
-      <span>Chép ảnh ở bất kỳ đâu rồi bấm <span class="k">Ctrl</span> + <span class="k">V</span>, hoặc kéo thả tệp vào đây. Thả cả ba tệp cùng lúc thì app tự nhận map theo tên (có chữ "depth", "normal"). Tệp dự án .rilight cũng thả vào đây được.</span>
+  <header class="top">
+    <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+      <defs><radialGradient id="lgI" cx="42%" cy="38%" r="65%"><stop offset="0" stop-color="#fff4da"/><stop offset=".45" stop-color="#ffb35c"/><stop offset="1" stop-color="#c2561b"/></radialGradient></defs>
+      <path d="M21 41C15.5 37 12 31.5 12 25.5a20 20 0 0 1 40 0c0 6-3.5 11.5-9 15.5l-1.2 5.5H22.2Z" fill="#1d1e23" stroke="#ffb35c" stroke-width="2.6" stroke-linejoin="round"/>
+      <path d="M17.5 26Q32 12.5 46.5 26Q32 39.5 17.5 26Z" fill="#101114" stroke="#ecebe6" stroke-width="2.2" stroke-linejoin="round"/>
+      <circle cx="32" cy="26" r="6.6" fill="url(#lgI)"/><circle cx="32" cy="26" r="2.5" fill="#1b1206"/><circle cx="29.9" cy="23.9" r="1.2" fill="#fff"/>
+      <rect x="22.5" y="49" width="19" height="3.6" rx="1.8" fill="#9b9da4"/><rect x="24" y="54.4" width="16" height="3.6" rx="1.8" fill="#9b9da4"/><path d="M28.5 59.8h7l-1.4 2.2h-4.2Z" fill="#9b9da4"/>
+    </svg>
+    <div class="bt">
+      <b>RiLight</b>
+      <button class="proj" id="projBtn" aria-haspopup="menu" aria-expanded="false" data-tip="Dự án: tạo mới, mở, lưu, lưu thành, đổi tên"><span id="projName">Chưa đặt tên</span><span class="dot" id="dirty" hidden>●</span><svg viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
     </div>
-    <div class="hint" id="hint" hidden>Kéo đèn hoặc ô ngắm · Cuộn chuột: đẩy đèn xa/gần · F2: đổi tên · Delete: xoá · H: ẩn bảng</div>
-    <div class="badge" id="flatBadge" hidden>Chưa có map độ sâu: đang coi ảnh là mặt phẳng</div>
-    <div class="drop">Thả vào đây<br><span style="font-weight:400;font-size:14px">ảnh, map (tên có "depth" / "normal") hoặc tệp .rilight</span></div>
-    <div class="busy" id="busy"></div>
+    <div class="menu" id="projMenu" role="menu" hidden>
+      <button data-m="new" role="menuitem">Dự án mới</button>
+      <button data-m="open" role="menuitem">Mở dự án… <kbd>Ctrl+O</kbd></button>
+      <hr>
+      <button data-m="save" role="menuitem">Lưu <kbd>Ctrl+S</kbd></button>
+      <button data-m="saveas" role="menuitem">Lưu thành… <kbd>Ctrl+Shift+S</kbd></button>
+      <button data-m="rename" role="menuitem">Đổi tên dự án…</button>
+    </div>
+    <div class="topr">
+      <button class="ib2" id="keysBtn" aria-label="Phím tắt" data-tip="Danh sách phím tắt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h1M6 14h.01M8.5 14h7M18 14h.01"/></svg></button>
+      <button class="ib2" id="fullBtn" aria-label="Toàn màn hình" data-tip="Toàn màn hình (F). Esc để trở về."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <div class="view" id="view">
+      <div class="frame" id="frame" hidden><canvas id="cv" aria-label="Ảnh đang được chiếu sáng lại"></canvas><svg id="ov"></svg></div>
+      <div class="empty" id="empty">
+        <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#6d7078" stroke-width="1.4"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/></svg>
+        <b>Dán ảnh vào để bắt đầu</b>
+        <span>Chép ảnh ở bất kỳ đâu rồi bấm <span class="k">Ctrl</span> + <span class="k">V</span>, hoặc kéo thả tệp vào đây. Thả cả ba tệp cùng lúc thì app tự nhận map theo tên (có chữ "depth", "normal"). Tệp dự án .rilight cũng thả vào đây được.</span>
+      </div>
+      <div class="info" id="info" hidden></div>
+      <div class="badge" id="flatBadge" hidden data-tip="Thêm map độ sâu vào ô Depth để ánh sáng có khối và bóng đổ.">Chưa có map độ sâu: đang coi ảnh là mặt phẳng</div>
+      <div class="drop">Thả vào đây<br><span style="font-weight:400;font-size:14px">ảnh, map (tên có "depth" / "normal") hoặc tệp .rilight</span></div>
+      <div class="busy" id="busy"></div>
+      <div class="toast" id="toast" role="status" hidden></div>
+    </div>
+    <div class="hints" id="hints">
+      <span>Kéo đèn hoặc ô ngắm để dời</span>
+      <span><span class="k">Cuộn chuột</span>đẩy đèn lại gần / ra xa</span>
+      <span><span class="k">Giữ chuột phải</span>xem ảnh gốc</span>
+      <span><span class="k">F</span>toàn màn hình</span>
+      <span><span class="k">H</span>ẩn/hiện nút đèn</span>
+      <span><span class="k">Ctrl+Z</span>hoàn tác</span>
+    </div>
   </main>
 
 <style>
-.panel{background:var(--panel);border-left:1px solid var(--line);padding:0 14px 18px;overflow:auto}
-.app.nopanel .panel{display:none}
-.brand{display:flex;align-items:center;gap:8px;padding:12px 0 4px;font-weight:700;font-size:15px;letter-spacing:.2px}
-.brand i{width:14px;height:14px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe2b0,#ff9f45 55%,#3a2410);display:block}
-.brand .ver{font-weight:400;color:var(--mute);font-size:12px}
-.brand .lnk{margin-left:auto;background:none;border:0;padding:2px 0;color:var(--mute);font-size:12px;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
-.brand .lnk:hover{color:var(--ink)}
-.upd{background:#2a2216;border:1px solid #6b4a1f;border-radius:9px;padding:8px 10px;margin:4px 0 6px;font-size:12.5px;display:grid;gap:6px}
-.upd[hidden]{display:none}
-.upd details summary{cursor:pointer;color:var(--mute)}
-.upd .notes{white-space:pre-wrap;color:var(--mute);max-height:160px;overflow:auto;margin-top:4px}
+.panel{grid-row:2;grid-column:2;display:flex;flex-direction:column;min-height:0;background:var(--panel);border-left:1px solid var(--line)}
+.pfix{flex:none;padding:11px 14px 10px;border-bottom:1px solid var(--line)}
+.pscroll{flex:1;min-height:0;overflow:auto;padding:0 14px 18px}
+.sh{display:flex;align-items:center;gap:7px;font-weight:700;font-size:14px;color:#fff;margin-bottom:9px}
+.help{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;border:1px solid #4a4d55;color:var(--mute);font-size:10.5px;font-weight:600;line-height:1;cursor:help;flex:none;user-select:none}
+.help:hover{color:#fff;border-color:#777}
 .sec{border-top:1px solid var(--line)}
-.sec:first-of-type{border-top:0}
-.sec>summary{list-style:none;display:flex;align-items:center;gap:8px;padding:12px 0;cursor:pointer;font-weight:700;font-size:14px;color:#fff;user-select:none}
+.sec:first-child{border-top:0}
+.sec>summary{list-style:none;display:flex;align-items:center;gap:7px;padding:11px 0;cursor:pointer;font-weight:700;font-size:14px;color:#fff;user-select:none}
 .sec>summary::-webkit-details-marker{display:none}
-.sec>summary::before{content:"";width:7px;height:7px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(-45deg);transition:transform .15s;margin:0 3px 0 1px}
+.sec>summary::before{content:"";width:7px;height:7px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(-45deg);transition:transform .15s;margin:0 3px 0 1px;flex:none}
 .sec[open]>summary::before{transform:rotate(45deg) translate(-2px,-1px)}
-.sec>summary small{margin-left:auto;font-weight:400;color:var(--mute);font-size:12px}
+.sec>summary .right{margin-left:auto;display:flex;align-items:center;gap:6px}
+.sec>summary small{font-weight:400;color:var(--mute);font-size:12px}
+.rs{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:7px;background:none;color:var(--mute);cursor:pointer;padding:0}
+.rs:hover{background:#2b2d33;color:#fff}
+.rs svg{width:16px;height:16px}
 .sec .body{padding:0 0 12px}
 .row{display:grid;grid-template-columns:7.2em minmax(0,1fr) 3.4em;align-items:center;gap:8px;min-height:30px;font-size:13px}
 .row output{color:var(--mute);text-align:right;font-variant-numeric:tabular-nums}
 input[type=range]{width:100%;accent-color:var(--acc);height:24px}
 .btns{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
 .b{min-height:32px;padding:4px 11px;border-radius:8px;border:1px solid var(--line);background:#23252a;cursor:pointer;font-size:13px}
-.b:hover{border-color:#41444c}
+.b:hover:not(:disabled){border-color:#41444c}
 .b:disabled{opacity:.45;cursor:default}
 .b.pri{background:var(--acc);color:#1b1206;border-color:var(--acc);font-weight:600}
 .b.sm{min-height:28px;padding:2px 9px;font-size:12.5px}
-.seg{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin-bottom:8px}
-.seg button{flex:1;min-height:32px;border:0;background:transparent;cursor:pointer;font-size:13px}
-.seg button.on{background:#2d3036;color:#fff;font-weight:600}
+.b.wide{width:100%;min-height:36px}
 .note{font-size:12.5px;color:var(--mute);margin:4px 0 8px}
-.status{font-size:12.5px;background:#111214;border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin:6px 0}
 label.chk{display:flex;gap:8px;align-items:center;min-height:30px;font-size:13px;cursor:pointer}
 input[type=checkbox]{accent-color:var(--acc);width:16px;height:16px}
-details.sub>summary{cursor:pointer;color:var(--mute);font-size:12.5px;padding:4px 0}
 .hidden{display:none}
-/* three slots */
-.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 6px}
-.tile{position:relative;aspect-ratio:1;border:1.5px dashed #4a4d55;border-radius:12px;background:#1f2025;display:grid;place-items:center;cursor:pointer;overflow:hidden;transition:border-color .12s,background .12s}
+/* image and map slots: a horizontal strip, more maps scroll sideways */
+.tiles{display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;padding:2px 2px 4px;scrollbar-width:thin}
+.tile{position:relative;flex:0 0 96px;height:96px;border:1.5px dashed #4a4d55;border-radius:12px;background:#1f2025;display:grid;place-items:center;cursor:pointer;overflow:hidden;transition:border-color .12s,background .12s}
 .tile:hover,.tile.drag,.tile:focus-visible{border-color:var(--acc);background:#25262c;outline:0}
 .tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
 .tile.has{border-style:solid;border-color:#3a3d44}
 .tile.has img{display:block}
+.tile.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
 .tile .plus{font-size:30px;font-weight:300;color:#8d9098;line-height:1;margin-top:-16px}
 .tile.has .plus{display:none}
-.tile .lab{position:absolute;left:0;right:0;bottom:0;padding:18px 0 7px;text-align:center;font-size:12px;font-weight:600;color:#e6e6e2;background:linear-gradient(transparent,rgba(0,0,0,.7))}
+.tile .lab{position:absolute;left:0;right:0;bottom:0;padding:18px 0 7px;text-align:center;font-size:12px;font-weight:600;color:#e6e6e2;background:linear-gradient(transparent,rgba(0,0,0,.72))}
 .tile:not(.has) .lab{background:none;color:#8d9098;font-weight:500}
-.tile .cue{position:absolute;top:6px;left:6px;font-size:10.5px;background:rgba(0,0,0,.65);border-radius:5px;padding:0 5px;color:#fff;display:none}
-.tile:hover .cue{display:block}
 .tile .x{position:absolute;top:5px;right:5px;width:22px;height:22px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;cursor:pointer;display:none;font-size:15px;line-height:20px;padding:0}
 .tile.has:hover .x,.tile.has:focus-within .x{display:block}
 /* lights */
 .add{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px}
 .add button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;border-radius:8px;border:1px solid var(--line);background:#202227;cursor:pointer;font-size:12px}
-.add button:hover{border-color:#4a4d55}
+.add button:hover:not(:disabled){border-color:#4a4d55}
 .add button:disabled{opacity:.45;cursor:default}
 .add svg{width:20px;height:20px}
 .ll{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:5px}
@@ -165,65 +227,76 @@ details.sub>summary{cursor:pointer;color:var(--mute);font-size:12.5px;padding:4p
 .colorrow input[type=color]{width:34px;height:26px;border:0;background:none;padding:0;cursor:pointer}
 </style>
   <aside class="panel" id="panel">
-    <div class="brand"><i></i>RiLight <span class="ver" id="ver"></span><button class="lnk" id="updBtn" hidden>Kiểm tra cập nhật</button></div>
-    <div class="upd" id="upd" hidden><span id="updTxt"></span><details><summary>Có gì mới</summary><div class="notes" id="updNotes"></div></details><div><button class="b sm pri" id="updGo">Khởi động lại ngay</button></div></div>
-    <details class="sec" open data-sec="maps"><summary>Ảnh và map</summary><div class="body">
+    <div class="pfix">
+      <div class="sh">Ảnh và map <span class="help" data-tip="Ảnh gốc và các map đi kèm.&#10;• Image: ảnh cần chiếu sáng lại.&#10;• Depth: map độ sâu, trắng là gần, đen là xa.&#10;• Normal: map pháp tuyến, màu cho biết hướng bề mặt.&#10;&#10;Bấm ô trống để chọn tệp. Bấm ô đã có ảnh để xem nó trên khung chính, bấm lại để về kết quả. Nhấp đúp để thay tệp.&#10;Trỏ chuột vào ô rồi Ctrl+V để dán, Ctrl+C để chép. Không trỏ vào ô nào thì ảnh dán vào ô trống đầu tiên.">?</span></div>
       <div class="tiles" id="tiles">
-        <div class="tile" data-slot="image" tabindex="0" role="button" aria-label="Ảnh gốc: bấm để chọn tệp, hoặc trỏ vào rồi Ctrl+V"><img alt=""><span class="plus">+</span><span class="cue">Ctrl+V</span><span class="lab">Image</span><button class="x" aria-label="Bỏ ảnh gốc">×</button></div>
-        <div class="tile" data-slot="depth" tabindex="0" role="button" aria-label="Map độ sâu: bấm để chọn tệp, hoặc trỏ vào rồi Ctrl+V"><img alt=""><span class="plus">+</span><span class="cue">Ctrl+V</span><span class="lab">Depth</span><button class="x" aria-label="Bỏ map độ sâu">×</button></div>
-        <div class="tile" data-slot="normal" tabindex="0" role="button" aria-label="Map pháp tuyến: bấm để chọn tệp, hoặc trỏ vào rồi Ctrl+V"><img alt=""><span class="plus">+</span><span class="cue">Ctrl+V</span><span class="lab">Normal</span><button class="x" aria-label="Bỏ map pháp tuyến">×</button></div>
+        <div class="tile" data-slot="image" tabindex="0" role="button" aria-label="Ảnh gốc"><img alt=""><span class="plus">+</span><span class="lab">Image</span><button class="x" aria-label="Bỏ ảnh gốc" data-tip="Bỏ ảnh này">×</button></div>
+        <div class="tile" data-slot="depth" tabindex="0" role="button" aria-label="Map độ sâu"><img alt=""><span class="plus">+</span><span class="lab">Depth</span><button class="x" aria-label="Bỏ map độ sâu" data-tip="Bỏ map này">×</button></div>
+        <div class="tile" data-slot="normal" tabindex="0" role="button" aria-label="Map pháp tuyến"><img alt=""><span class="plus">+</span><span class="lab">Normal</span><button class="x" aria-label="Bỏ map pháp tuyến" data-tip="Bỏ map này">×</button></div>
       </div>
-      <p class="note">Bấm ô để chọn tệp, kéo thả vào ô, hoặc trỏ chuột vào ô rồi Ctrl+V. Không trỏ vào ô nào thì ảnh dán vào ô trống đầu tiên.</p>
-      <div class="status" id="status">Chưa có ảnh.</div>
-      <div class="btns"><button class="b sm" id="openProj">Mở dự án…</button><button class="b sm" id="saveProj" disabled>Lưu dự án .rilight</button></div>
-      <details class="sub"><summary>Tinh chỉnh map</summary>
-        <div class="row"><span>Chiều sâu cảnh</span><input type="range" id="dr" min="0" max="1" step="0.005" value="0.545"><output id="drO"></output></div>
-        <p class="note">Map độ sâu chỉ cho biết chỗ nào gần, chỗ nào xa, chứ không nói xa bao nhiêu. Số này là: chỗ xa nhất cách camera gấp mấy lần chỗ gần nhất. Số lớn thì cảnh sâu, đèn ở tiền cảnh khó chạm tới hậu cảnh, bóng đổ dài. Số nhỏ thì cảnh dẹt như một tấm ảnh.</p>
-        <div class="row"><span>Bỏ qua bầu trời</span><input type="range" id="sky" min="0" max="0.2" step="0.005" value="0.045" title="Vùng xa hơn ngưỡng này (trời, sương xa) không nhận ánh sáng đèn"><output id="skyO"></output></div>
-        <div class="row"><span>Làm mịn</span><input type="range" id="smooth" min="0" max="8" step="1" value="2"><output id="smoothO"></output></div>
-        <label class="chk"><input type="checkbox" id="inv"> Đảo độ sâu (đen là gần)</label>
-        <label class="chk"><input type="checkbox" id="useN" checked> Dùng map pháp tuyến nếu có</label>
-      </details>
-    </div></details>
+    </div>
+    <div class="pscroll">
+      <details class="sec" data-sec="maptune"><summary>Tinh chỉnh map <span class="help" data-tip="Cách app hiểu map độ sâu: cảnh sâu bao nhiêu, bỏ qua bầu trời, làm mịn, đảo đen trắng, có dùng map pháp tuyến hay không.">?</span><span class="right"><button class="rs" data-reset="map" aria-label="Đặt lại mục Tinh chỉnh map" data-tip="Đặt lại các thông số trong mục này"></button></span></summary><div class="body">
+        <div class="row" data-tip="Map độ sâu chỉ cho biết chỗ nào gần, chỗ nào xa, chứ không nói xa bao nhiêu. Số này là: chỗ xa nhất cách camera gấp mấy lần chỗ gần nhất.&#10;Số lớn: cảnh sâu, đèn ở tiền cảnh khó chạm tới hậu cảnh, bóng đổ dài.&#10;Số nhỏ: cảnh dẹt như một tấm ảnh."><span>Chiều sâu cảnh</span><input type="range" id="dr" min="0" max="1" step="0.005" value="0.545"><output id="drO"></output></div>
+        <div class="row" data-tip="Vùng xa hơn ngưỡng này (trời, sương xa) không nhận ánh sáng đèn. Kéo về 0 để tắt."><span>Bỏ qua bầu trời</span><input type="range" id="sky" min="0" max="0.2" step="0.005" value="0.045"><output id="skyO"></output></div>
+        <div class="row" data-tip="Làm mịn map độ sâu để bớt răng cưa và nhiễu. Số lớn thì mịn hơn nhưng mất chi tiết nhỏ."><span>Làm mịn</span><input type="range" id="smooth" min="0" max="8" step="1" value="2"><output id="smoothO"></output></div>
+        <label class="chk" data-tip="Dùng khi map độ sâu có quy ước ngược: đen là gần, trắng là xa."><input type="checkbox" id="inv"> Đảo độ sâu (đen là gần)</label>
+        <label class="chk" data-tip="Bật: dùng map pháp tuyến bạn đưa vào. Tắt: tự tính hướng bề mặt từ map độ sâu."><input type="checkbox" id="useN" checked> Dùng map pháp tuyến nếu có</label>
+      </div></details>
 
-    <details class="sec" open data-sec="lights"><summary>Đèn <small>tối đa 6</small></summary><div class="body">
-      <div class="add" id="addRow">
-        <button data-add="point"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="5" fill="#ffb35c"/></svg>Điểm</button>
-        <button data-add="spot"><svg viewBox="0 0 20 20"><path d="M10 2 L4 17 H16 Z" fill="none" stroke="#ffb35c" stroke-width="1.6"/><circle cx="10" cy="3" r="2.2" fill="#ffb35c"/></svg>Rọi</button>
-        <button data-add="area"><svg viewBox="0 0 20 20"><rect x="3" y="5" width="14" height="10" rx="1.5" fill="none" stroke="#ffb35c" stroke-width="1.8"/></svg>Vùng</button>
-        <button data-add="sun"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="4" fill="#ffd27a"/><g stroke="#ffd27a" stroke-width="1.5"><path d="M10 1v3M10 16v3M1 10h3M16 10h3M3.6 3.6l2.1 2.1M14.3 14.3l2.1 2.1M3.6 16.4l2.1-2.1M14.3 5.7l2.1-2.1"/></g></svg>Mặt trời</button>
-      </div>
-      <ul class="ll" id="llist"></ul>
-      <div class="topwrap"><canvas id="top"></canvas><span class="toplab" id="toplab">Nhìn từ trên · kéo chấm để đổi độ sâu</span></div>
-      <div id="props"></div>
-    </div></details>
+      <details class="sec" open data-sec="lights"><summary>Đèn <span class="help" data-tip="Thêm tối đa 6 đèn.&#10;Kéo đèn trên ảnh để dời ngang/dọc, độ sâu giữ nguyên. Đổi độ sâu bằng khung Nhìn từ trên, thanh Độ sâu, hoặc cuộn chuột trên ảnh.&#10;Đèn rọi và đèn vùng có ô vuông nhỏ để chọn điểm chiếu vào.&#10;Nhấp đúp tên đèn hoặc F2 để đổi tên.">?</span><span class="right"><small>tối đa 6</small><button class="rs" data-reset="light" aria-label="Đặt lại đèn đang chọn" data-tip="Đặt lại thông số của đèn đang chọn (giữ nguyên vị trí)"></button></span></summary><div class="body">
+        <div class="add" id="addRow">
+          <button data-add="point" data-tip="Đèn điểm: toả sáng mọi hướng, như một bóng đèn tròn."><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="5" fill="#ffb35c"/></svg>Điểm</button>
+          <button data-add="spot" data-tip="Đèn rọi: chiếu thành chùm hình nón theo một hướng."><svg viewBox="0 0 20 20"><path d="M10 2 L4 17 H16 Z" fill="none" stroke="#ffb35c" stroke-width="1.6"/><circle cx="10" cy="3" r="2.2" fill="#ffb35c"/></svg>Rọi</button>
+          <button data-add="area" data-tip="Đèn vùng: tấm sáng chữ nhật, cho bóng mềm như softbox."><svg viewBox="0 0 20 20"><rect x="3" y="5" width="14" height="10" rx="1.5" fill="none" stroke="#ffb35c" stroke-width="1.8"/></svg>Vùng</button>
+          <button data-add="sun" data-tip="Mặt trời: ánh sáng song song từ rất xa, chỉ cần chọn hướng."><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="4" fill="#ffd27a"/><g stroke="#ffd27a" stroke-width="1.5"><path d="M10 1v3M10 16v3M1 10h3M16 10h3M3.6 3.6l2.1 2.1M14.3 14.3l2.1 2.1M3.6 16.4l2.1-2.1M14.3 5.7l2.1-2.1"/></g></svg>Mặt trời</button>
+        </div>
+        <ul class="ll" id="llist"></ul>
+        <div class="topwrap" id="topwrap"><canvas id="top"></canvas><span class="toplab" id="toplab">Nhìn từ trên · kéo chấm để đổi độ sâu</span></div>
+        <div id="props"></div>
+      </div></details>
 
-    <details class="sec" open data-sec="surface"><summary>Bề mặt và ánh sáng gốc</summary><div class="body">
-      <div class="row"><span>Ánh sáng gốc</span><input type="range" id="expo" min="0" max="1.5" step="0.01" value="1"><output id="expoO"></output></div>
-      <div class="row"><span>Khử sáng cũ</span><input type="range" id="flat" min="0" max="1" step="0.01" value="0.3"><output id="flatO"></output></div>
-      <div class="row"><span>Độ bóng</span><input type="range" id="spec" min="0" max="2" step="0.01" value="0.35"><output id="specO"></output></div>
-      <div class="row"><span>Độ nhám</span><input type="range" id="rough" min="0.05" max="1" step="0.01" value="0.45"><output id="roughO"></output></div>
-      <div class="row"><span>Chi tiết bề mặt</span><input type="range" id="bump" min="0" max="1.5" step="0.01" value="0.15"><output id="bumpO"></output></div>
-      <label class="chk"><input type="checkbox" id="shad" checked> Bóng đổ</label>
-    </div></details>
+      <details class="sec" open data-sec="surface"><summary>Bề mặt và ánh sáng gốc <span class="help" data-tip="Ảnh gốc đã có sẵn ánh sáng. Các thanh này quyết định giữ lại bao nhiêu ánh sáng cũ, và bề mặt phản chiếu đèn mới ra sao.">?</span><span class="right"><button class="rs" data-reset="surface" aria-label="Đặt lại mục Bề mặt" data-tip="Đặt lại các thông số trong mục này"></button></span></summary><div class="body">
+        <div class="row" data-tip="Giữ lại bao nhiêu ánh sáng có sẵn trong ảnh. 0% là tắt hết ánh sáng cũ, chỉ còn đèn mới."><span>Ánh sáng gốc</span><input type="range" id="expo" min="0" max="1.5" step="0.01" value="1"><output id="expoO"></output></div>
+        <div class="row" data-tip="Làm phẳng chỗ sáng tối có sẵn của ảnh để đèn mới không lẫn với bóng cũ."><span>Khử sáng cũ</span><input type="range" id="flat" min="0" max="1" step="0.01" value="0.3"><output id="flatO"></output></div>
+        <div class="row" data-tip="Độ bóng của bề mặt: cao thì có điểm phản chiếu rõ như kim loại, nhựa bóng."><span>Độ bóng</span><input type="range" id="spec" min="0" max="2" step="0.01" value="0.35"><output id="specO"></output></div>
+        <div class="row" data-tip="Độ nhám: thấp thì điểm phản chiếu nhỏ và sắc, cao thì loang rộng và mờ."><span>Độ nhám</span><input type="range" id="rough" min="0.05" max="1" step="0.01" value="0.45"><output id="roughO"></output></div>
+        <div class="row" data-tip="Thêm chi tiết bề mặt lấy từ vân của ảnh (gỗ, đá, vải). Tự về 0 khi có map pháp tuyến."><span>Chi tiết bề mặt</span><input type="range" id="bump" min="0" max="1.5" step="0.01" value="0.15"><output id="bumpO"></output></div>
+        <label class="chk" data-tip="Đổ bóng theo map độ sâu: vật ở gần che ánh sáng chiếu tới vật phía sau."><input type="checkbox" id="shad" checked> Bóng đổ</label>
+      </div></details>
 
-    <details class="sec" open data-sec="out"><summary>Xem và xuất</summary><div class="body">
-      <div class="seg" id="viewSeg"><button data-v="0" class="on">Kết quả</button><button data-v="1">Độ sâu</button><button data-v="2">Pháp tuyến</button></div>
-      <div class="btns"><button class="b" id="hold">Giữ để xem ảnh gốc</button><button class="b" id="reset">Đặt lại</button><button class="b pri" id="exportBtn" disabled>Xuất ảnh PNG</button></div>
-      <p class="note">Ảnh xuất ở độ phân giải gốc (tối đa 4096 px), chỉ giữ ánh sáng hắt lên ảnh, không có chấm đèn. Ctrl+C chép ảnh kết quả, Ctrl+S lưu dự án, Ctrl+O mở dự án.</p>
-    </div></details>
+      <details class="sec" open data-sec="out"><summary>Export <span class="help" data-tip="Xuất ảnh đã chiếu sáng ở độ phân giải gốc (tối đa 4096 px). Trong ảnh xuất chỉ có ánh sáng hắt lên ảnh, không có chấm đèn.&#10;Ctrl+C chép ảnh kết quả vào bộ nhớ tạm.">?</span></summary><div class="body">
+        <button class="b pri wide" id="exportBtn" disabled data-tip="Xuất ảnh đã chiếu sáng thành tệp PNG">Xuất ảnh PNG</button>
+      </div></details>
+    </div>
     <input type="file" id="fileIn" accept="image/*" class="hidden">
     <input type="file" id="projIn" accept=".rilight,.zip" class="hidden">
   </aside>
+
+  <footer class="status">
+    <span id="verTxt">RiLight</span>
+    <span id="updWrap" hidden>· <button class="lnk" id="updBtn" data-tip="Hỏi GitHub xem có bản mới không">Kiểm tra cập nhật</button></span>
+    <span id="updBox" hidden>· <span class="upd" id="updTxt"></span> · <button class="lnk" id="updGo">Khởi động lại ngay</button> · <button class="lnk" id="updNotes">Có gì mới</button></span>
+    <span id="webWrap" hidden>· <a class="lnk" href="https://github.com/RiMoo99/RiLight/releases/latest" target="_blank" rel="noopener">Tải bản Windows</a></span>
+    <span class="sr">GGX · bóng đổ theo map độ sâu · WebGL2</span>
+  </footer>
 </div>
 
 <style>
-.modal{position:fixed;inset:0;background:rgba(0,0,0,.75);display:grid;place-items:center;z-index:10;padding:20px}
-.modal[hidden]{display:none}
-.mbox{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;max-width:min(92vw,1200px);display:grid;gap:10px}
-.mbox img{max-width:100%;max-height:70vh;display:block;border-radius:6px}
+.tip{position:fixed;z-index:60;max-width:300px;background:#26282e;border:1px solid #444750;color:var(--ink);font-size:12.5px;line-height:1.45;padding:7px 10px;border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.5);pointer-events:none;white-space:pre-line}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.66);display:grid;place-items:center;z-index:50;padding:20px}
+.mbox{background:var(--panel);border:1px solid #3a3d44;border-radius:12px;padding:16px 18px;width:min(560px,94vw);max-height:88vh;overflow:auto;display:grid;gap:12px;box-shadow:0 20px 50px rgba(0,0,0,.6)}
+.mbox h3{margin:0;font-size:15px}
+.mbox .btns{margin:0;justify-content:flex-end}
+.mbox img{max-width:100%;max-height:62vh;display:block;border-radius:6px;margin:auto}
+.mtext{margin:0;white-space:pre-wrap;color:var(--ink);font-size:13.5px}
+.mbox input[type=text]{width:100%;background:#111214;border:1px solid #44474f;border-radius:8px;padding:7px 10px;font-size:14px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;margin:0;font-size:13px;align-items:baseline}
+.keys dt{white-space:nowrap}
+.keys dd{margin:0;color:var(--mute)}
 </style>
-<div class="modal" id="modal" hidden><div class="mbox"><img id="mImg" alt="Ảnh đã xuất"><p class="note" style="margin:0">Nếu ảnh chưa tự tải về: nhấp chuột phải vào ảnh, chọn "Lưu ảnh thành…".</p><div class="btns" style="margin:0"><button class="b" id="mClose">Đóng</button></div></div></div>
+<div class="tip" id="tip" hidden></div>
+<div class="modal" id="modal" hidden><div class="mbox" role="dialog" aria-modal="true" aria-labelledby="mTitle"><h3 id="mTitle"></h3><div id="mBody"></div><div class="btns" id="mBtns"></div></div></div>
 
 <script>
 {
@@ -369,8 +442,9 @@ function upFloat(unit, t, a, w, h){ gl.activeTexture(gl.TEXTURE0+unit); gl.bindT
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, F32 ? gl.R32F : gl.R16F, w, h, 0, gl.RED, gl.FLOAT, flipRows(a, w, h)); }
 
 /* ---------- state and helpers ---------- */
-const S = {img:null, iw:1, ih:1, name:'anh', dep:null, depRaw:null, dw:1, dh:1, view:0, hold:false, lights:[], sel:-1, hasN:false, hasD:false, pts:null,
-  slot:{image:null, depth:null, normal:null}, ren:-1};
+const view = $('view');
+const S = {img:null, iw:1, ih:1, nw:1, nh:1, name:'anh', dep:null, depRaw:null, dw:1, dh:1, view:0, hold:false, lights:[], sel:-1, hasN:false, hasD:false, pts:null,
+  slot:{image:null, depth:null, normal:null}, ren:-1, handles:true, full:false, projName:null, projPath:null, dirty:false};
 const FOV = 55*DEG, F = 0.5/Math.tan(FOV/2);
 const TYPES = {point:'Đèn điểm', spot:'Đèn rọi', area:'Đèn vùng', sun:'Mặt trời'};
 const ICON = {point:'<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="5" fill="currentColor"/></svg>',
@@ -381,10 +455,11 @@ const SV = p => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stro
 const IC = {eye: SV('<path d="M1.8 10S4.8 4.8 10 4.8 18.2 10 18.2 10 15.2 15.2 10 15.2 1.8 10 1.8 10Z"/><circle cx="10" cy="10" r="2.5"/>'),
   eyeOff: SV('<path d="M1.8 10S4.8 4.8 10 4.8 18.2 10 18.2 10 15.2 15.2 10 15.2 1.8 10 1.8 10Z" opacity=".55"/><path d="M3.5 16.5 16.5 3.5"/>'),
   dup: SV('<rect x="7" y="7" width="9.5" height="9.5" rx="2"/><path d="M13 7V5a1.5 1.5 0 0 0-1.5-1.5h-6A1.5 1.5 0 0 0 4 5v6a1.5 1.5 0 0 0 1.5 1.5H7"/>'),
-  del: SV('<path d="M3.5 5.5h13M8 5.5V3.8h4v1.7M5.3 5.5l.8 11h7.8l.8-11M8.5 8.5v5M11.5 8.5v5"/>')};
+  del: SV('<path d="M3.5 5.5h13M8 5.5V3.8h4v1.7M5.3 5.5l.8 11h7.8l.8-11M8.5 8.5v5M11.5 8.5v5"/>'),
+  reset: SV('<path d="M3.5 10a6.5 6.5 0 1 0 2-4.7"/><path d="M3.2 3.2v3.6h3.6"/>')};
 const KELVIN = [[1900,'Nến'],[2700,'Sợi đốt'],[3500,'Ấm'],[5000,'Trắng'],[6500,'Ban ngày'],[9000,'Lạnh']];
 const SUNS = {dawn:{az:-75, el:6, k:2300, I:1.3, n:'Bình minh'}, noon:{az:25, el:68, k:5800, I:1.4, n:'Buổi trưa'}, dusk:{az:70, el:5, k:2000, I:1.3, n:'Hoàng hôn'}, moon:{az:-30, el:35, k:9500, I:.5, n:'Ánh trăng'}};
-const SLOTS = ['image','depth','normal'], SLOTNAME = {image:'ảnh gốc', depth:'map độ sâu', normal:'map pháp tuyến'};
+const SLOTS = ['image','depth','normal'], SLOTNAME = {image:'ảnh gốc', depth:'map độ sâu', normal:'map pháp tuyến'}, SLOTVIEW = {image:0, depth:1, normal:2};
 const lin = v => { v /= 255; return v <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4; };
 const hex2lin = h => [1,3,5].map(i => lin(parseInt(h.substr(i,2),16)));
 const val = id => parseFloat($(id).value);
@@ -409,13 +484,53 @@ const surfZ = (u, v) => zOf(sampleDep(u, v));
 const worldAt = (u, v, z) => [(u-.5)*asp()/F*z, (v-.5)/F*z, z];
 const toUV = (x, y, z) => [x*F/(Math.max(z, 1e-3)*asp()) + .5, y*F/Math.max(z, 1e-3) + .5];
 const zFar = () => 1/Kd();
-const flash = t => { setStatus(t); clearTimeout(flash.t); flash.t = setTimeout(mapStatus, 4000); };
+const flash = (t, ms) => { const el = $('toast'); el.textContent = t; el.hidden = false; clearTimeout(flash.t); flash.t = setTimeout(() => { el.hidden = true; }, ms || 3800); };
 const host = window.rilightHost || null; // set by the desktop app
+
+/* ---------- small dialog ---------- */
+function dialog({title, body, buttons, focus}){
+  buttons = buttons || [{label: 'Đóng', pri: true}];
+  return new Promise(res => {
+    const m = $('modal'), b = $('mBody'), bb = $('mBtns');
+    $('mTitle').textContent = title || ''; b.innerHTML = ''; bb.innerHTML = '';
+    if (typeof body === 'string') { const p = document.createElement('p'); p.className = 'mtext'; p.textContent = body; b.append(p); } else if (body) b.append(body);
+    const close = v => { m.hidden = true; document.removeEventListener('keydown', key, true); m.onclick = null; res(v); };
+    buttons.forEach((x, i) => { const btn = document.createElement('button'); btn.className = 'b' + (x.pri ? ' pri' : ''); btn.textContent = x.label; btn.onclick = () => close(i); bb.append(btn); });
+    const key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(-1); } else if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); close(buttons.findIndex(x => x.pri)); } };
+    document.addEventListener('keydown', key, true);
+    m.onclick = e => { if (e.target === m) close(-1); };
+    hideTip(); m.hidden = false;
+    (focus ? b.querySelector(focus) : bb.querySelector('.pri') || bb.lastChild)?.focus();
+  });
+}
+
+/* ---------- tooltips: hover an item for a short description; the "?" icons answer at once ---------- */
+const tipEl = $('tip'); let tipFor = null, tipT = 0;
+function hideTip(){ clearTimeout(tipT); tipFor = null; tipEl.hidden = true; }
+function showTip(el){
+  if (!el.isConnected || !el.dataset.tip) return;
+  tipEl.textContent = el.dataset.tip; tipEl.hidden = false;
+  const r = el.getBoundingClientRect(), t = tipEl.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+  let x = Math.min(W - t.width - 8, Math.max(8, r.left + r.width/2 - t.width/2)), y = r.bottom + 8;
+  if (y + t.height > H - 8) y = Math.max(8, r.top - t.height - 8);
+  tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px';
+}
+document.addEventListener('pointerover', e => {
+  if (e.pointerType === 'touch') return;
+  const el = e.target.closest('[data-tip]'); if (el === tipFor) return;
+  hideTip(); if (!el || !$('modal').hidden) return;
+  tipFor = el; tipT = setTimeout(() => showTip(el), el.classList.contains('help') ? 60 : 600);
+});
+document.addEventListener('pointerout', e => { if (!e.relatedTarget) hideTip(); });
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.help')) hideTip(); }, true);
+document.addEventListener('wheel', hideTip, {passive: true, capture: true});
+window.addEventListener('blur', hideTip);
+for (const b of document.querySelectorAll('.rs')) b.innerHTML = IC.reset;
 
 /* ---------- image and maps ---------- */
 function setImage(src, name){
   const MAX = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE));
-  let w = src.naturalWidth || src.width, h = src.naturalHeight || src.height;
+  let w = src.naturalWidth || src.width, h = src.naturalHeight || src.height; S.nw = w; S.nh = h;
   const k = Math.min(1, MAX/Math.max(w,h)); w = Math.round(w*k); h = Math.round(h*k);
   const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(src, 0, 0, w, h);
   S.img = c; S.iw = w; S.ih = h; S.name = cleanName(name); S.hasN = false;
@@ -429,7 +544,13 @@ function setImage(src, name){
   showStage(); layout();
 }
 function cleanName(n){ n = String(n || 'anh').replace(/\.[^.]+$/, '').replace(/[_\- ]?(image|img|color|colour|rgb)$/i, ''); return n.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() || 'anh'; }
-function showStage(){ const on = !!S.img; $('frame').hidden = !on; $('empty').hidden = on; $('hint').hidden = !on; $('exportBtn').disabled = !on; $('saveProj').disabled = !on; document.querySelector('.topwrap').hidden = !on; if (!on) $('flatBadge').hidden = true; }
+function showStage(){ const on = !!S.img; $('frame').hidden = !on; $('empty').hidden = on; $('exportBtn').disabled = !on; $('topwrap').hidden = !on; if (!on) $('flatBadge').hidden = true; setInfo(); renderProj(); }
+function setInfo(){
+  const el = $('info'); if (!S.img) { el.hidden = true; return; }
+  const nm = S.slot.image ? S.slot.image.name : S.name, v = ['', 'Depth', 'Normal'][S.view];
+  el.innerHTML = esc(nm) + ' <span>· ' + S.nw + '×' + S.nh + '</span>' + (v ? ' <em>· đang xem ' + v + '</em>' : '');
+  el.hidden = false;
+}
 function flatDepth(){ S.hasD = false; S.depRaw = new Float32Array([.5, .5, .5, .5]); S.dw = 2; S.dh = 2; smoothDepth(); $('flatBadge').hidden = !S.img; }
 function setDepth(a, w, h){
   const s = Float32Array.from(a).sort(), lo = s[Math.floor(s.length*.01)], hi = s[Math.floor(s.length*.99)], r = Math.max(1e-6, hi-lo);
@@ -459,26 +580,24 @@ function applyMaps(){
   if (S.slot.normal) setNormal(S.slot.normal.img); else S.hasN = false;
   refreshOut(); draw();
 }
-function mapStatus(){
-  setStatus(S.img ? (S.iw + '×' + S.ih + ' · độ sâu: ' + (S.hasD ? 'có' : 'chưa có (coi là mặt phẳng)') + ' · pháp tuyến: ' + (S.hasN ? 'có' : 'tính từ độ sâu'))
-    : (S.slot.depth || S.slot.normal) ? 'Đã có map, giờ thêm ảnh gốc vào ô Image.' : 'Chưa có ảnh.');
-}
 
-/* ---------- the three slots ---------- */
+/* ---------- the image and map slots ---------- */
 const isImgFile = f => /^image\//.test(f.type || '') || /\.(png|jpe?g|webp|bmp|gif|avif|tiff?)$/i.test(f.name || '');
 const isProj = f => /\.rilight(\.zip)?$/i.test(f.name || '') || /\.zip$/i.test(f.name || '');
 const loadImg = blob => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('Không đọc được ảnh "' + (blob.name || '') + '".')); im.src = URL.createObjectURL(blob); });
 const aspOf = im => im.naturalWidth/im.naturalHeight;
+const TILE_TIP = {image:'Ảnh gốc cần chiếu sáng lại.', depth:'Map độ sâu: trắng là gần, đen là xa.', normal:'Map pháp tuyến: màu cho biết hướng của bề mặt.'};
 function renderSlots(){
   for (const t of $('tiles').children) {
-    const s = S.slot[t.dataset.slot]; t.classList.toggle('has', !!s);
+    const k = t.dataset.slot, s = S.slot[k]; t.classList.toggle('has', !!s); t.classList.toggle('on', !!s && !!S.img && S.view === SLOTVIEW[k]);
     const im = t.querySelector('img'); if (s) { if (im.src !== s.url) im.src = s.url; } else im.removeAttribute('src');
-    t.title = s ? s.name + ' · bấm để thay, hoặc trỏ vào rồi Ctrl+V' : 'Bấm để chọn tệp, hoặc trỏ vào rồi Ctrl+V';
+    t.dataset.tip = TILE_TIP[k] + '\n' + (s ? s.name + ' · ' + s.img.naturalWidth + '×' + s.img.naturalHeight + '\nBấm để xem trên khung chính, bấm lại để về kết quả · Nhấp đúp để thay tệp · Trỏ vào rồi Ctrl+C để chép, Ctrl+V để dán thay' : 'Bấm để chọn tệp, kéo thả vào đây, hoặc trỏ vào rồi Ctrl+V');
   }
 }
+function setView(k){ const v = SLOTVIEW[k]; S.view = (S.view === v && v !== 0) ? 0 : v; renderSlots(); setInfo(); draw(); }
 /* entries: [[slot, file]]; files are kept as given so a project saves the originals */
 async function setSlots(entries, quiet){
-  busy('Đang đọc ảnh…'); const warn = [];
+  busy('Đang đọc ảnh…'); const warn = [], hadImage = !!S.img;
   try {
     for (const [k, f] of entries) {
       const img = await loadImg(f), old = S.slot[k];
@@ -487,7 +606,7 @@ async function setSlots(entries, quiet){
     }
     const hasImage = entries.some(([k]) => k === 'image');
     if (hasImage) {
-      setImage(S.slot.image.img, S.slot.image.name);
+      setImage(S.slot.image.img, S.slot.image.name); S.view = 0;
       for (const k of ['depth','normal']) { const s = S.slot[k]; if (s && !entries.some(([e]) => e === k) && Math.abs(aspOf(s.img)/asp() - 1) > .03) { URL.revokeObjectURL(s.url); S.slot[k] = null; warn.push('đã bỏ ' + SLOTNAME[k] + ' cũ vì khác tỉ lệ ảnh mới'); } }
     }
     if (S.img) for (const k of ['depth','normal']) { const s = S.slot[k]; if (s && entries.some(([e]) => e === k) && Math.abs(aspOf(s.img)/asp() - 1) > .03) warn.push(SLOTNAME[k] + ' khác tỉ lệ với ảnh, có thể bị lệch'); }
@@ -498,14 +617,16 @@ async function setSlots(entries, quiet){
       if (!S.lights.length) { S.lights = [newLight('point')]; S.sel = 0; }
     }
   } catch (e) { warn.push(e.message); }
-  busy(''); renderSlots(); refreshLights(); mapStatus();
-  if (warn.length && !quiet) flash('Lưu ý: ' + warn.join('; ') + '.');
+  busy(''); renderSlots(); refreshLights(); setInfo();
+  if (!quiet) { if (!hadImage && S.img) resetHistory(); else commit(); markDirty(); }
+  if (warn.length && !quiet) flash('Lưu ý: ' + warn.join('; ') + '.', 6000);
 }
 function clearSlot(k){
   const s = S.slot[k]; if (!s) return; URL.revokeObjectURL(s.url); S.slot[k] = null;
-  if (k === 'image') { S.img = null; S.lights = []; S.sel = -1; showStage(); layout(); }
+  if (S.view === SLOTVIEW[k]) S.view = 0;
+  if (k === 'image') { S.img = null; S.lights = []; S.sel = -1; showStage(); layout(); resetHistory(); }
   else if (S.img) { if (k === 'normal' && val('bump') === 0) $('bump').value = .15; applyMaps(); }
-  renderSlots(); refreshLights(); mapStatus();
+  renderSlots(); refreshLights(); setInfo(); markDirty();
 }
 const slotByName = f => /normal|nrm/i.test(f.name || '') ? 'normal' : /depth|disparity/i.test(f.name || '') ? 'depth' : null;
 async function openFiles(files){
@@ -519,21 +640,26 @@ async function openFiles(files){
 }
 let hoverSlot = null, pickSlot = null;
 const firstEmpty = () => SLOTS.find(k => !S.slot[k]);
+const pickFile = k => { pickSlot = k; $('fileIn').click(); };
 for (const t of $('tiles').children) {
   const k = t.dataset.slot;
   t.addEventListener('pointerenter', () => { hoverSlot = k; });
   t.addEventListener('pointerleave', () => { if (hoverSlot === k) hoverSlot = null; });
-  t.addEventListener('click', e => { if (e.target.closest('.x')) { e.stopPropagation(); clearSlot(k); return; } pickSlot = k; $('fileIn').click(); });
-  t.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickSlot = k; $('fileIn').click(); } });
+  t.addEventListener('click', e => { if (e.target.closest('.x')) { e.stopPropagation(); clearSlot(k); return; } if (S.slot[k] && S.img) setView(k); else pickFile(k); });
+  t.addEventListener('dblclick', e => { if (!e.target.closest('.x') && S.slot[k]) pickFile(k); });
+  t.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (S.slot[k] && S.img) setView(k); else pickFile(k); } });
   t.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); t.classList.add('drag'); });
   t.addEventListener('dragleave', () => t.classList.remove('drag'));
-  t.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); t.classList.remove('drag'); stage.classList.remove('over');
+  t.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); t.classList.remove('drag'); view.classList.remove('over');
     const fs = [...e.dataTransfer.files]; if (!fs.length) return;
     if (fs.length > 1 || isProj(fs[0])) openFiles(fs); else if (isImgFile(fs[0])) setSlots([[k, fs[0]]]); else flash('Ô này chỉ nhận ảnh.'); });
 }
+/* more maps later: the strip scrolls sideways with the wheel */
+$('tiles').addEventListener('wheel', e => { const t = $('tiles'); if (t.scrollWidth > t.clientWidth + 1) { e.preventDefault(); t.scrollLeft += e.deltaY + e.deltaX; } }, {passive: false});
 $('fileIn').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f && pickSlot) setSlots([[pickSlot, f]]); });
 window.addEventListener('paste', e => {
   if (e.target.tagName === 'INPUT' && /text|search/.test(e.target.type)) return;
+  if (!$('modal').hidden) return;
   const cd = e.clipboardData; if (!cd) return;
   let files = [...cd.files]; if (!files.length) for (const it of cd.items) if (it.kind === 'file') { const f = it.getAsFile(); if (f) files.push(f); }
   if (!files.length) return; e.preventDefault();
@@ -547,24 +673,24 @@ window.addEventListener('paste', e => {
 
 /* ---------- lights ---------- */
 let uid = 0;
+const LIGHT_DEF = {I: 2.4, R: .4, k: 2700, cone: 30, soft: .35, w: .3, h: .2, az: -40, el: 35};
+const TYPE_DEF = {point: {}, spot: {I: 3.5, k: 3500}, area: {I: 3, k: 5600}, sun: {I: 1, k: 4500}};
+function lightDefaults(type){ const d = {...LIGHT_DEF, ...TYPE_DEF[type]}; const o = {...d, col: kelvin(d.k)}; delete o.k; return o; }
 function newLight(type){
   const n = S.lights.filter(l => l.type === type).length + 1;
-  const L = {id: ++uid, type, name: TYPES[type] + ' ' + n, on: true, I: 2.4, R: .4, col: kelvin(2700), cone: 30, soft: .35, w: .3, h: .2, az: -40, el: 35};
-  if (type === 'sun') { L.I = 1; L.col = kelvin(4500); }
-  else {
+  const L = {id: ++uid, type, name: TYPES[type] + ' ' + n, on: true, ...lightDefaults(type)};
+  if (type !== 'sun') {
     const z = surfZ(.5, .62)*.8; [L.x, L.y, L.z] = worldAt(.5, .62, z);
     const tz = surfZ(.5, .4); [L.tx, L.ty, L.tz] = worldAt(.5, .4, tz);
-    if (type === 'spot') { L.I = 3.5; L.col = kelvin(3500); }
-    if (type === 'area') { L.I = 3; L.col = kelvin(5600); }
   }
   return L;
 }
-function addLight(type){ if (S.lights.length >= MAXL || !S.img) return; S.lights.push(newLight(type)); S.sel = S.lights.length-1; refreshLights(); }
+function addLight(type){ if (S.lights.length >= MAXL || !S.img) return; S.lights.push(newLight(type)); S.sel = S.lights.length-1; refreshLights(); commit(); }
 function curLight(){ return S.lights[S.sel]; }
-function delLight(i){ S.lights.splice(i, 1); if (S.sel >= i) S.sel = Math.max(0, S.sel - 1); if (!S.lights.length) S.sel = -1; refreshLights(); }
+function delLight(i){ S.lights.splice(i, 1); if (S.sel >= i) S.sel = Math.max(0, S.sel - 1); if (!S.lights.length) S.sel = -1; refreshLights(); commit(); }
 function dupLight(i){ if (S.lights.length >= MAXL) { flash('Tối đa 6 đèn.'); return; } const L = S.lights[i], c = {...L, id: ++uid, name: L.name + ' (bản sao)'};
   if (c.type !== 'sun') { const [u, v] = toUV(c.x, c.y, c.z); [c.x, c.y, c.z] = worldAt(Math.min(.95, u + .05), v, c.z); }
-  S.lights.splice(i + 1, 0, c); S.sel = i + 1; refreshLights(); }
+  S.lights.splice(i + 1, 0, c); S.sel = i + 1; refreshLights(); commit(); }
 function setDepthKeepUV(L, z){ const [u, v] = toUV(L.x, L.y, L.z); [L.x, L.y, L.z] = worldAt(u, v, Math.max(.05, z)); }
 function areaCorners(L){
   const d = norm([L.tx-L.x, L.ty-L.y, L.tz-L.z]), rt = norm(cross(d, Math.abs(d[1]) > .95 ? [1,0,0] : [0,1,0])), up = cross(rt, d);
@@ -575,19 +701,19 @@ function areaCorners(L){
 /* light cards: double-click the name or press F2 to rename */
 function renderList(){
   if (S.ren >= 0) return;
-  $('llist').innerHTML = S.lights.length ? S.lights.map((L, i) => `<li data-i="${i}" class="${i === S.sel ? 'sel' : ''}${L.on ? '' : ' off'}"><span class="ic" style="color:${esc(L.col)}">${ICON[L.type]}</span><span class="nm" title="Nhấp đúp hoặc F2 để đổi tên">${esc(L.name)}</span>`
-    + `<button class="ib" data-act="eye" title="${L.on ? 'Tắt đèn' : 'Bật đèn'}" aria-label="${L.on ? 'Tắt' : 'Bật'} ${esc(L.name)}">${L.on ? IC.eye : IC.eyeOff}</button>`
-    + `<button class="ib" data-act="dup" title="Nhân bản" aria-label="Nhân bản ${esc(L.name)}">${IC.dup}</button>`
-    + `<button class="ib" data-act="del" title="Xoá (Delete)" aria-label="Xoá ${esc(L.name)}">${IC.del}</button></li>`).join('')
+  $('llist').innerHTML = S.lights.length ? S.lights.map((L, i) => `<li data-i="${i}" class="${i === S.sel ? 'sel' : ''}${L.on ? '' : ' off'}"><span class="ic" style="color:${esc(L.col)}">${ICON[L.type]}</span><span class="nm" data-tip="${esc(TYPES[L.type])} · nhấp đúp hoặc F2 để đổi tên">${esc(L.name)}</span>`
+    + `<button class="ib" data-act="eye" data-tip="${L.on ? 'Tắt đèn' : 'Bật đèn'}" aria-label="${L.on ? 'Tắt' : 'Bật'} ${esc(L.name)}">${L.on ? IC.eye : IC.eyeOff}</button>`
+    + `<button class="ib" data-act="dup" data-tip="Nhân bản đèn" aria-label="Nhân bản ${esc(L.name)}">${IC.dup}</button>`
+    + `<button class="ib" data-act="del" data-tip="Xoá đèn (Delete)" aria-label="Xoá ${esc(L.name)}">${IC.del}</button></li>`).join('')
     : `<li class="none">${S.img ? 'Chưa có đèn. Chọn một loại ở trên để thêm.' : 'Thêm ảnh trước, rồi thêm đèn.'}</li>`;
   for (const b of $('addRow').children) b.disabled = S.lights.length >= MAXL || !S.img;
 }
 function startRename(i){
   const li = $('llist').querySelector(`li[data-i="${i}"]`); if (!li) return;
   const L = S.lights[i], nm = li.querySelector('.nm'), inp = document.createElement('input');
-  inp.className = 'nmIn'; inp.value = L.name; inp.setAttribute('aria-label', 'Tên đèn'); nm.replaceWith(inp); S.ren = i; inp.focus(); inp.select();
+  inp.className = 'nmIn'; inp.type = 'text'; inp.value = L.name; inp.setAttribute('aria-label', 'Tên đèn'); nm.replaceWith(inp); S.ren = i; hideTip(); inp.focus(); inp.select();
   let done = false;
-  const end = ok => { if (done) return; done = true; if (ok) { const v = inp.value.trim(); if (v) L.name = v.slice(0, 60); } S.ren = -1; renderList(); };
+  const end = ok => { if (done) return; done = true; if (ok) { const v = inp.value.trim(); if (v) L.name = v.slice(0, 60); } S.ren = -1; renderList(); if (ok) commit(); };
   inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); });
   inp.addEventListener('blur', () => end(true));
   inp.addEventListener('click', e => e.stopPropagation());
@@ -595,33 +721,34 @@ function startRename(i){
 }
 
 /* properties of the selected light */
-function slider(k, label, min, max, step, v, fmt){ return `<div class="row"><span>${label}</span><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}"><output data-o="${k}">${fmt(v)}</output></div>`; }
+const PROP_TIP = {I: 'Độ mạnh của đèn.', z: 'Khoảng cách từ camera tới đèn. Kéo ra xa để đèn nằm sau vật, lại gần để đèn ở tiền cảnh.', R: 'Tầm chiếu: ánh sáng đi được bao xa trước khi yếu dần.',
+  cone: 'Độ mở của chùm sáng.', soft: 'Mép chùm sáng: 0% là mép sắc, càng cao càng mềm.', w: 'Chiều rộng tấm sáng. Tấm càng lớn, bóng càng mềm.', h: 'Chiều cao tấm sáng. Tấm càng lớn, bóng càng mềm.'};
+function slider(k, label, min, max, step, v, fmt){ return `<div class="row" data-tip="${esc(PROP_TIP[k] || '')}"><span>${label}</span><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}"><output data-o="${k}">${fmt(v)}</output></div>`; }
 const F1 = v => (+v).toFixed(1), F2 = v => (+v).toFixed(2), DG = v => Math.round(v) + '°', PC = v => Math.round(v*100) + '%';
 function renderProps(){
   const L = curLight(), P = $('props');
   if (!L) { P.innerHTML = ''; return; }
-  let h = '<div class="chips">' + KELVIN.map(([k, n]) => `<button class="chip" data-kelvin="${k}"><span class="dot" style="background:${kelvin(k)}"></span>${n}</button>`).join('') + '</div>';
-  h += `<div class="colorrow"><input type="color" data-k="col" value="${esc(L.col)}" aria-label="Màu đèn"> Màu tuỳ chọn</div>`;
+  let h = '<div class="chips">' + KELVIN.map(([k, n]) => `<button class="chip" data-kelvin="${k}" data-tip="Màu đèn ${n.toLowerCase()}: ${k}K"><span class="dot" style="background:${kelvin(k)}"></span>${n}</button>`).join('') + '</div>';
+  h += `<div class="colorrow" data-tip="Chọn màu bất kỳ cho đèn"><input type="color" data-k="col" value="${esc(L.col)}" aria-label="Màu đèn"> Màu tuỳ chọn</div>`;
   h += slider('I', 'Cường độ', 0, L.type === 'sun' ? 4 : 10, .05, L.I, F1);
   if (L.type === 'sun') {
-    h += '<p class="note" style="margin-bottom:4px">Gợi ý sẵn:</p><div class="chips">' + Object.entries(SUNS).map(([k, s]) => `<button class="chip" data-sun="${k}">${s.n}</button>`).join('') + '</div>';
+    h += '<div class="chips">' + Object.entries(SUNS).map(([k, s]) => `<button class="chip" data-sun="${k}" data-tip="${s.n}: hướng ${s.az}°, cao ${s.el}°, ${s.k}K">${s.n}</button>`).join('') + '</div>';
   } else {
     h += slider('z', 'Độ sâu', .1, Math.max(zView()*1.5, L.z).toFixed(2), .01, L.z.toFixed(2), F2);
-    if (L.type !== 'point') h += '<div class="btns"><button class="b sm" data-act="aim">Ngắm vào giữa ảnh</button></div>';
+    if (L.type !== 'point') h += '<div class="btns"><button class="b sm" data-act="aim" data-tip="Đặt điểm chiếu vào chính giữa ảnh">Ngắm vào giữa ảnh</button></div>';
     h += slider('R', 'Tầm chiếu', .05, 2, .01, L.R, F2);
     if (L.type === 'spot') h += slider('cone', 'Góc chiếu', 3, 85, 1, L.cone, DG) + slider('soft', 'Mềm mép', 0, 1, .01, L.soft, PC);
     if (L.type === 'area') h += slider('w', 'Rộng', .03, 1.5, .01, L.w, F2) + slider('h', 'Cao', .03, 1.5, .01, L.h, F2);
-    if (L.type !== 'point') h += '<p class="note">Kéo ô vuông nhỏ trên ảnh để đổi điểm đèn chiếu vào.</p>';
   }
   P.innerHTML = h;
 }
 function syncPropOutputs(){ const L = curLight(); if (!L) return; for (const o of $('props').querySelectorAll('[data-o]')) { const k = o.dataset.o, inp = $('props').querySelector(`[data-k="${k}"]`); if (inp && document.activeElement !== inp) inp.value = k === 'z' ? L.z.toFixed(2) : L[k]; o.textContent = ({I:F1, z:F2, R:F2, cone:DG, soft:PC, w:F2, h:F2})[k](L[k]); } }
 function refreshLights(){ renderList(); renderProps(); draw(); }
 
-/* ---------- overlay on the image ---------- */
+/* ---------- overlay on the image: light handles (H hides them) ---------- */
 function drawOverlay(){
   const W = frame.clientWidth, H = frame.clientHeight; ov.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  if (!S.img) { ov.innerHTML = ''; return; }
+  if (!S.img || !S.handles) { ov.innerHTML = ''; return; }
   const P = (x, y, z) => { const [u, v] = toUV(x, y, z); return [u*W, (1-v)*H]; };
   let g = '';
   S.lights.forEach((L, i) => {
@@ -629,12 +756,14 @@ function drawOverlay(){
     const sel = i === S.sel, op = L.on ? 1 : .4, [lx, ly] = P(L.x, L.y, L.z);
     if (L.type !== 'point') {
       const [tx, ty] = P(L.tx, L.ty, L.tz);
-      if (L.type === 'area') g += `<polygon points="${areaCorners(L).map(c => P(...c).join(',')).join(' ')}" fill="${esc(L.col)}" fill-opacity="${sel ? .18 : .08}" stroke="${sel ? '#fff' : esc(L.col)}" stroke-opacity="${op}" stroke-width="1.5"/>`;
-      g += `<line x1="${lx}" y1="${ly}" x2="${tx}" y2="${ty}" stroke="${sel ? '#fff' : 'rgba(255,255,255,.5)'}" stroke-width="1.2" stroke-dasharray="4 4" opacity="${op}"/>`;
-      g += `<rect class="h" data-kind="target" data-i="${i}" x="${tx-6}" y="${ty-6}" width="12" height="12" fill="rgba(0,0,0,.35)" stroke="${sel ? '#fff' : 'rgba(255,255,255,.6)'}" stroke-width="1.8" opacity="${op}"/>`;
+      if (L.type === 'area') g += `<polygon points="${areaCorners(L).map(c => P(...c).join(',')).join(' ')}" fill="${esc(L.col)}" fill-opacity="${sel ? .18 : .08}" stroke="${sel ? '#fff' : esc(L.col)}" stroke-opacity="${op}" stroke-width="1.5" pointer-events="none"/>`;
+      g += `<line x1="${lx}" y1="${ly}" x2="${tx}" y2="${ty}" stroke="${sel ? '#fff' : 'rgba(255,255,255,.5)'}" stroke-width="1.2" stroke-dasharray="4 4" opacity="${op}" pointer-events="none"/>`;
+      g += `<rect x="${tx-9}" y="${ty-9}" width="18" height="18" rx="2" fill="rgba(0,0,0,.35)" stroke="${sel ? '#fff' : 'rgba(255,255,255,.65)'}" stroke-width="2" opacity="${op}" pointer-events="none"/>`;
+      g += `<rect class="h" data-kind="target" data-i="${i}" x="${tx-16}" y="${ty-16}" width="32" height="32" fill="transparent"/>`;
     }
-    g += `<circle class="h" data-kind="light" data-i="${i}" cx="${lx}" cy="${ly}" r="${sel ? 12 : 10}" fill="rgba(0,0,0,.25)" stroke="${sel ? '#fff' : 'rgba(255,255,255,.55)'}" stroke-width="${sel ? 2.2 : 1.6}" opacity="${op}"/>`;
+    g += `<circle cx="${lx}" cy="${ly}" r="${sel ? 12 : 10}" fill="rgba(0,0,0,.25)" stroke="${sel ? '#fff' : 'rgba(255,255,255,.55)'}" stroke-width="${sel ? 2.2 : 1.6}" opacity="${op}" pointer-events="none"/>`;
     g += `<circle cx="${lx}" cy="${ly}" r="4" fill="${esc(L.col)}" opacity="${op}" pointer-events="none"/>`;
+    g += `<circle class="h" data-kind="light" data-i="${i}" cx="${lx}" cy="${ly}" r="18" fill="transparent"/>`;
   });
   ov.innerHTML = g;
 }
@@ -656,6 +785,8 @@ function drawTop(){
   if (topc.width !== W || topc.height !== H) { topc.width = W; topc.height = H; }
   const x = topc.getContext('2d'); x.clearRect(0, 0, W, H);
   const sm = sunMode(); $('toplab').textContent = sm ? 'Hướng mặt trời' : 'Nhìn từ trên · kéo chấm để đổi độ sâu';
+  $('topwrap').dataset.tip = sm ? 'Vòm trời nhìn từ trên xuống: tâm là đỉnh đầu, mép là chân trời, phía dưới là phía camera. Kéo chấm để đổi hướng mặt trời.'
+    : 'Cảnh nhìn từ trên xuống: tam giác trắng là camera, chấm màu là đèn. Kéo chấm lại gần hay ra xa để đổi độ sâu của đèn.';
   topc.style.cursor = sm ? 'pointer' : 'crosshair';
   if (!S.img) return;
   if (sm) { drawSunDome(x, W, H, dpr, curLight()); return; }
@@ -687,7 +818,7 @@ function drawSunDome(x, W, H, dpr, L){
   x.font = 11*dpr + 'px "Segoe UI",sans-serif'; x.fillStyle = '#9b9da4'; x.textAlign = 'center';
   x.fillText('sau cảnh', cx, cy - R - 6*dpr); x.fillText('phía camera', cx, cy + R + 14*dpr);
   x.textAlign = 'right'; x.fillText('kéo chấm để đổi', W - 8*dpr, H - 8*dpr);
-  x.textAlign = 'right'; x.fillStyle = '#ecebe6'; x.fillText('Hướng ' + Math.round(L.az) + '°', W - 8*dpr, 16*dpr); x.fillText('Cao ' + Math.round(L.el) + '°', W - 8*dpr, 31*dpr);
+  x.fillStyle = '#ecebe6'; x.fillText('Hướng ' + Math.round(L.az) + '°', W - 8*dpr, 16*dpr); x.fillText('Cao ' + Math.round(L.el) + '°', W - 8*dpr, 31*dpr);
   const r = (1 - L.el/90)*R, a = L.az*DEG, px = cx + Math.sin(a)*r, py = cy + Math.cos(a)*r;
   x.strokeStyle = L.col; x.globalAlpha = .5; x.lineWidth = 1.5*dpr; x.beginPath(); x.moveTo(cx, cy); x.lineTo(px, py); x.stroke(); x.globalAlpha = 1;
   x.fillStyle = L.col; x.strokeStyle = '#fff'; x.lineWidth = 2*dpr; x.beginPath(); x.arc(px, py, 7*dpr, 0, 7); x.fill(); x.stroke();
@@ -697,7 +828,7 @@ function topPick(e){ const b = topc.getBoundingClientRect(), d = Math.min(2, win
 function sunSet(e){ const L = curLight(); if (!L || L.type !== 'sun' || !SB) return; const [px, py] = topPick(e), dx = (px - SB.cx)/SB.R, dy = (py - SB.cy)/SB.R;
   const r = Math.min(1, Math.hypot(dx, dy)); L.el = Math.min(89, Math.round((1-r)*90)); L.az = Math.round(Math.atan2(dx, dy)/DEG); draw(); }
 topc.addEventListener('pointerdown', e => {
-  if (!S.img) return;
+  if (!S.img || e.button !== 0) return;
   if (sunMode()) { tdrag = -2; topc.setPointerCapture(e.pointerId); sunSet(e); return; }
   if (!TV) return; const [px, py] = topPick(e);
   let best = -1, bd = 14*TV.dpr;
@@ -709,7 +840,7 @@ topc.addEventListener('pointerdown', e => {
 });
 function topMove(e){ if (tdrag === -2) { sunSet(e); return; } if (tdrag < 0) return; const L = S.lights[tdrag], [px, py] = topPick(e); L.x = (px - TV.cx)/TV.s; L.z = Math.max(.05, (TV.by - py)/TV.s); syncPropOutputs(); draw(); }
 topc.addEventListener('pointermove', topMove);
-for (const ev of ['pointerup','pointercancel']) topc.addEventListener(ev, () => { tdrag = -1; });
+for (const ev of ['pointerup','pointercancel']) topc.addEventListener(ev, () => { if (tdrag !== -1) commit(); tdrag = -1; });
 
 /* ---------- render ---------- */
 let raf = 0;
@@ -721,7 +852,7 @@ function render(glow){
   gl.uniform1f(U.uAspect, asp()); gl.uniform1f(U.uF, F); gl.uniform1f(U.uK, Kd());
   gl.uniform1f(U.uExpo, val('expo')); gl.uniform1f(U.uFlat, val('flat')); gl.uniform1f(U.uSpec, val('spec')); gl.uniform1f(U.uRough, val('rough')); gl.uniform1f(U.uBump, val('bump')); gl.uniform1f(U.uSky, S.hasD ? val('sky') : 0);
   gl.uniform1i(U.uShadow, $('shad').checked && S.hasD ? 1 : 0); gl.uniform1i(U.uView, glow ? (S.hold ? 4 : S.view) : 0);
-  gl.uniform1i(U.uHasN, S.hasN && $('useN').checked ? 1 : 0); gl.uniform1i(U.uGlow, glow ? 1 : 0);
+  gl.uniform1i(U.uHasN, S.hasN && $('useN').checked ? 1 : 0); gl.uniform1i(U.uGlow, glow && S.handles ? 1 : 0);
   const LP = new Float32Array(MAXL*4), LC = new Float32Array(MAXL*4), LD = new Float32Array(MAXL*4), LX = new Float32Array(MAXL*4), LV = new Float32Array(MAXL*4);
   let n = 0;
   for (const L of S.lights) {
@@ -742,40 +873,92 @@ function render(glow){
 }
 function layout(){
   if (!S.img) { drawTop(); drawOverlay(); return; }
-  const a = asp(), sw = stage.clientWidth - 24, sh2 = stage.clientHeight - 24;
+  const a = asp(), sw = view.clientWidth - 24, sh2 = view.clientHeight - 24;
   const w = Math.max(50, Math.min(sw, sh2*a)), h = w/a;
   frame.style.width = w + 'px'; frame.style.height = h + 'px';
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   cv.width = Math.round(Math.min(S.iw, w*dpr)); cv.height = Math.round(cv.width/a); draw();
 }
-new ResizeObserver(layout).observe(stage);
+new ResizeObserver(layout).observe(view);
 new ResizeObserver(drawTop).observe(topc);
+
+/* ---------- undo / redo (lights and sliders; images are not part of the history) ---------- */
+const SETTINGS = ['dr','sky','smooth','expo','flat','spec','rough','bump'], CHECKS = ['inv','useN','shad'];
+const HIST = {past: [], future: [], cur: null};
+const snapNow = () => { const v = {}; for (const id of SETTINGS) v[id] = val(id); for (const id of CHECKS) v[id] = $(id).checked; return JSON.stringify({l: S.lights, s: S.sel, v}); };
+function commit(){ const s = snapNow(); if (s === HIST.cur) return; if (HIST.cur !== null) { HIST.past.push(HIST.cur); if (HIST.past.length > 150) HIST.past.shift(); } HIST.cur = s; HIST.future = []; markDirty(); }
+function resetHistory(){ HIST.past = []; HIST.future = []; HIST.cur = snapNow(); }
+function restore(s){
+  const o = JSON.parse(s), before = {smooth: val('smooth'), inv: $('inv').checked};
+  for (const id of SETTINGS) if (id in o.v) $(id).value = o.v[id];
+  for (const id of CHECKS) if (id in o.v) $(id).checked = o.v[id];
+  S.lights = o.l; S.sel = Math.min(o.s, S.lights.length - 1); uid = S.lights.reduce((m, L) => Math.max(m, L.id || 0), uid);
+  HIST.cur = s;
+  if ($('inv').checked !== before.inv && S.slot.depth && S.img) depthFromImage(S.slot.depth.img);
+  else if (val('smooth') !== before.smooth && S.depRaw) smoothDepth();
+  S.pts = null; refreshOut(); refreshLights(); markDirty();
+}
+function undo(){ if (!HIST.past.length) { flash('Không còn gì để hoàn tác.', 1800); return; } const s = HIST.past.pop(); HIST.future.push(HIST.cur); restore(s); }
+function redo(){ if (!HIST.future.length) { flash('Không còn gì để làm lại.', 1800); return; } const s = HIST.future.pop(); HIST.past.push(HIST.cur); restore(s); }
+
+/* ---------- project name and the project menu ---------- */
+function markDirty(){ if (S.img) { S.dirty = true; renderProj(); } }
+function renderProj(){
+  $('projName').textContent = S.projName || 'Chưa đặt tên'; $('dirty').hidden = !(S.dirty && S.img);
+  document.title = (S.projName ? S.projName + ' · ' : '') + 'RiLight';
+}
+function toggleMenu(show){
+  const m = $('projMenu'); show = show === undefined ? m.hidden : show; m.hidden = !show; $('projBtn').setAttribute('aria-expanded', String(show));
+  if (show) { m.querySelector('[data-m=save]').disabled = !S.img; m.querySelector('[data-m=saveas]').disabled = !S.img; hideTip(); }
+}
+$('projBtn').addEventListener('click', e => { e.stopPropagation(); toggleMenu(); });
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#projMenu, #projBtn')) toggleMenu(false); });
+$('projMenu').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b || b.disabled) return; toggleMenu(false);
+  ({new: newProject, open: () => $('projIn').click(), save: () => saveProject(false), saveas: () => saveProject(true), rename: renameProject})[b.dataset.m](); });
+async function renameProject(){
+  const inp = document.createElement('input'); inp.type = 'text'; inp.value = S.projName || S.name || ''; inp.setAttribute('aria-label', 'Tên dự án');
+  const r = await dialog({title: 'Đổi tên dự án', body: inp, focus: 'input', buttons: [{label: 'Huỷ'}, {label: 'Đổi tên', pri: true}]});
+  if (r === 1 && inp.value.trim()) { S.projName = inp.value.trim().replace(/\.rilight$/i, '').slice(0, 80); S.projPath = null; markDirty(); renderProj(); }
+}
+async function newProject(){
+  if (S.dirty && S.img) { const r = await dialog({title: 'Tạo dự án mới?', body: 'Những thay đổi chưa lưu của dự án hiện tại sẽ mất.', buttons: [{label: 'Huỷ'}, {label: 'Bỏ và tạo mới', pri: true}]}); if (r !== 1) return; }
+  for (const k of SLOTS) if (S.slot[k]) { URL.revokeObjectURL(S.slot[k].url); S.slot[k] = null; }
+  S.img = null; S.lights = []; S.sel = -1; S.view = 0; S.projName = null; S.projPath = null; S.dirty = false;
+  resetSection('map', true); resetSection('surface', true);
+  showStage(); layout(); renderSlots(); refreshLights(); resetHistory(); renderProj();
+}
 
 /* ---------- saving files: desktop app, artifact viewer, or a plain browser ---------- */
 let DL = null;
 try { if (!host && window.claude && typeof window.claude.use === 'function') window.claude.use('downloads').then(d => { DL = d; }, () => {}); } catch (e) {}
-function showModal(b){ $('mImg').src = URL.createObjectURL(b); $('modal').hidden = false; }
-async function saveFile(kind, name, blob){
+/* returns the saved path (desktop), true (saved elsewhere) or null (cancelled / failed) */
+async function saveFile(kind, name, blob, path){
   if (host) {
-    try { const p = await host.save(kind, name, new Uint8Array(await blob.arrayBuffer())); if (p) flash('Đã lưu ' + p); } catch (e) { flash('Không lưu được: ' + e.message); }
-    return;
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    if (path && host.saveTo) { try { return await host.saveTo(path, bytes); } catch (e) { /* not allowed any more: ask with the dialog */ } }
+    try { return await host.save(kind, name, bytes); } catch (e) { flash('Không lưu được: ' + e); return null; }
   }
   if (DL) {
     let fname = name;
     for (let tries = 0; tries < 2; tries++) {
-      try { await DL.save({filename: fname, data: blob}); flash('Đã lưu ' + fname); return; }
+      try { await DL.save({filename: fname, data: blob}); return true; }
       catch (e) {
         const c = e && e.code;
         if (c === 'rejected_extension' && kind === 'project' && tries === 0) { fname = name + '.zip'; continue; }
-        if (c === 'declined') { flash('Đã huỷ lưu.'); return; }
-        if (c === 'rate_limited') { flash('Đang có hộp thoại lưu khác, thử lại sau giây lát.'); return; }
+        if (c === 'declined') { flash('Đã huỷ lưu.'); return null; }
+        if (c === 'rate_limited') { flash('Đang có hộp thoại lưu khác, thử lại sau giây lát.'); return null; }
         break;
       }
     }
   }
   const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
-  if (kind === 'png') showModal(blob); else setTimeout(() => URL.revokeObjectURL(url), 60000);
+  if (kind === 'png') {
+    const box = document.createElement('div'), im = document.createElement('img'), p = document.createElement('p');
+    im.src = url; im.alt = 'Ảnh đã xuất'; p.className = 'note'; p.textContent = 'Nếu ảnh chưa tự tải về: nhấp chuột phải vào ảnh, chọn "Lưu ảnh thành…".'; box.append(im, p);
+    dialog({title: 'Ảnh đã xuất', body: box});
+  } else setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return true;
 }
 function renderFull(){ // full resolution, no light orbs
   return new Promise(res => {
@@ -786,22 +969,25 @@ function renderFull(){ // full resolution, no light orbs
 }
 async function exportPNG(){
   if (!S.img) return;
-  const b = await renderFull(); if (!b) { setStatus('Không xuất được ảnh (ảnh quá lớn cho card đồ hoạ).'); return; }
-  saveFile('png', S.name + '_RiLight.png', b);
+  const b = await renderFull(); if (!b) { flash('Không xuất được ảnh (ảnh quá lớn cho card đồ hoạ).'); return; }
+  const r = await saveFile('png', (S.projName || S.name) + '_RiLight.png', b);
+  if (r) flash('Đã xuất ' + (typeof r === 'string' ? r : 'ảnh PNG') + '.');
 }
-async function copyResult(){
-  if (!S.img) return;
-  const b = await renderFull(); if (!b) return;
+async function copyBlob(b, what){
   try {
     if (host && host.copyImage) await host.copyImage(new Uint8Array(await b.arrayBuffer()));
     else await navigator.clipboard.write([new ClipboardItem({'image/png': b})]);
-    flash('Đã chép ảnh kết quả vào bộ nhớ tạm.');
+    flash('Đã chép ' + what + ' vào bộ nhớ tạm.', 2200);
   } catch (e) { flash('Trang này không được phép chép ảnh vào bộ nhớ tạm; hãy dùng "Xuất ảnh PNG".'); }
 }
-$('mClose').addEventListener('click', () => { $('modal').hidden = true; });
+async function copyResult(){ if (!S.img) return; const b = await renderFull(); if (b) copyBlob(b, 'ảnh kết quả'); }
+async function copySlot(k){
+  const s = S.slot[k]; if (!s) return;
+  const c = document.createElement('canvas'); c.width = s.img.naturalWidth; c.height = s.img.naturalHeight; c.getContext('2d').drawImage(s.img, 0, 0);
+  c.toBlob(b => { if (b) copyBlob(b, SLOTNAME[k]); }, 'image/png');
+}
 
 /* ---------- project file .rilight: a zip holding the original files plus project.json ---------- */
-const SETTINGS = ['dr','sky','smooth','expo','flat','spec','rough','bump'], CHECKS = ['inv','useN','shad'];
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = u => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
 function zipStore(files){
@@ -838,17 +1024,21 @@ async function unzip(blob){
   return out;
 }
 const extOf = (s, def) => { const t = ({'image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/gif':'gif','image/bmp':'bmp','image/avif':'avif','image/tiff':'tif'})[s.blob.type]; if (t) return t; const m = /\.([a-z0-9]{2,5})$/i.exec(s.name || ''); return m ? m[1].toLowerCase() : def; };
-async function saveProject(){
+async function saveProject(as){
   if (!S.img) { flash('Chưa có ảnh để lưu.'); return; }
   const files = [], map = {};
   for (const k of SLOTS) { const s = S.slot[k]; if (!s) continue; const fn = k + '.' + extOf(s, 'png'); map[k] = {file: fn, name: s.name}; files.push({name: fn, data: new Uint8Array(await s.blob.arrayBuffer())}); }
   const settings = {}; for (const id of SETTINGS) settings[id] = val(id); for (const id of CHECKS) settings[id] = $(id).checked;
-  const proj = {app: 'RiLight', version: 1, name: S.name, files: map, settings, view: S.view, sel: S.sel,
-    lights: S.lights.map(L => { const o = {...L}; delete o.id; return o; })};
+  const base = S.projName || S.name;
+  const proj = {app: 'RiLight', version: 1, name: base, files: map, settings, sel: S.sel, lights: S.lights.map(L => { const o = {...L}; delete o.id; return o; })};
   files.unshift({name: 'project.json', data: new TextEncoder().encode(JSON.stringify(proj, null, 1))});
-  await saveFile('project', S.name + '.rilight', zipStore(files));
+  const r = await saveFile('project', base + '.rilight', zipStore(files), as ? null : S.projPath);
+  if (!r) return;
+  if (typeof r === 'string') { S.projPath = r; S.projName = r.split(/[\\/]/).pop().replace(/\.rilight$/i, ''); } else S.projName = base;
+  S.dirty = false; renderProj(); flash('Đã lưu dự án ' + (typeof r === 'string' ? r : base + '.rilight') + '.');
 }
-async function openProject(file){
+async function openProject(file, path){
+  if (S.dirty && S.img) { const r = await dialog({title: 'Mở dự án khác?', body: 'Những thay đổi chưa lưu của dự án hiện tại sẽ mất.', buttons: [{label: 'Huỷ'}, {label: 'Mở dự án', pri: true}]}); if (r !== 1) return; }
   busy('Đang mở dự án…');
   try {
     const z = await unzip(file), pj = z['project.json'];
@@ -864,20 +1054,33 @@ async function openProject(file){
     S.sel = S.lights.length ? Math.min(Math.max(0, P.sel | 0), S.lights.length - 1) : -1;
     busy('');
     await setSlots(entries, true);
-    for (const id of SETTINGS) if (typeof st[id] === 'number') $(id).value = st[id]; // setSlots may reset detail for a new normal map
+    for (const id of SETTINGS) if (typeof st[id] === 'number') $(id).value = st[id]; // a new normal map resets surface detail
     if (typeof st.useN === 'boolean') $('useN').checked = st.useN;
-    S.name = cleanName(P.name || file.name.replace(/\.rilight(\.zip)?$/i, ''));
-    S.view = [0, 1, 2].includes(P.view) ? P.view : 0; for (const b of $('viewSeg').children) b.classList.toggle('on', +b.dataset.v === S.view);
-    smoothDepth(); refreshOut(); refreshLights(); flash('Đã mở dự án ' + (file.name || S.name) + '.');
-  } catch (e) { busy(''); flash(e.message); }
+    S.projName = String(P.name || '').trim() || (file.name || '').replace(/\.rilight(\.zip)?$/i, '') || null;
+    if (path) S.projName = path.split(/[\\/]/).pop().replace(/\.rilight$/i, '');
+    S.projPath = path || null; S.view = 0;
+    smoothDepth(); refreshOut(); renderSlots(); refreshLights(); setInfo(); resetHistory(); S.dirty = false; renderProj();
+    flash('Đã mở dự án ' + (file.name || S.projName) + '.');
+  } catch (e) { busy(''); flash(e.message, 6000); }
 }
-$('saveProj').addEventListener('click', saveProject);
-$('openProj').addEventListener('click', () => $('projIn').click());
 $('projIn').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openProject(f); });
 
-/* ---------- outputs ---------- */
+/* ---------- outputs and section resets ---------- */
 const FMT = {dr:() => { const r = ratio(); return (r < 10 ? r.toFixed(1) : Math.round(r)) + '×'; }, sky:v => v ? v.toFixed(3) : 'tắt', smooth:v => v + ' px', expo:PC, flat:PC, spec:F2, rough:F2, bump:F2};
 function refreshOut(){ for (const k in FMT) { const o = $(k+'O'); if (o) o.textContent = FMT[k](val(k)); } }
+function resetSection(which, silent){
+  if (which === 'map') {
+    const invWas = $('inv').checked; for (const [id, v] of [['dr', .545], ['sky', .045], ['smooth', 2]]) $(id).value = v; $('inv').checked = false; $('useN').checked = true;
+    if (!silent && S.img) { if (invWas && S.slot.depth) depthFromImage(S.slot.depth.img); else if (S.depRaw) smoothDepth(); }
+    S.pts = null;
+  } else if (which === 'surface') {
+    for (const [id, v] of [['expo', 1], ['flat', .3], ['spec', .35], ['rough', .45], ['bump', S.hasN ? 0 : .15]]) $(id).value = v; $('shad').checked = true;
+  } else if (which === 'light') {
+    const L = curLight(); if (!L) return; Object.assign(L, lightDefaults(L.type)); renderList(); renderProps();
+  }
+  refreshOut(); draw(); if (!silent) { commit(); flash('Đã đặt lại.', 1500); }
+}
+for (const b of document.querySelectorAll('[data-reset]')) b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); resetSection(b.dataset.reset); });
 
 /* ---------- events ---------- */
 for (const id of ['expo','flat','spec','rough','bump']) $(id).addEventListener('input', () => { refreshOut(); draw(); });
@@ -885,12 +1088,13 @@ $('sky').addEventListener('input', () => { refreshOut(); S.pts = null; draw(); }
 $('dr').addEventListener('input', () => { refreshOut(); S.pts = null; renderProps(); draw(); });
 $('smooth').addEventListener('input', () => { if (S.depRaw) smoothDepth(); });
 for (const id of ['shad','useN']) $(id).addEventListener('change', draw);
-$('inv').addEventListener('change', () => { if (S.slot.depth && S.img) { depthFromImage(S.slot.depth.img); mapStatus(); } });
+$('inv').addEventListener('change', () => { if (S.slot.depth && S.img) depthFromImage(S.slot.depth.img); });
+for (const id of [...SETTINGS, ...CHECKS]) $(id).addEventListener('change', () => commit());
 $('addRow').addEventListener('click', e => { const b = e.target.closest('[data-add]'); if (b) addLight(b.dataset.add); });
 $('llist').addEventListener('click', e => {
   const li = e.target.closest('li[data-i]'); if (!li) return; const i = +li.dataset.i, act = e.target.closest('[data-act]');
   if (act) { const a = act.dataset.act;
-    if (a === 'eye') { S.lights[i].on = !S.lights[i].on; renderList(); draw(); }
+    if (a === 'eye') { S.lights[i].on = !S.lights[i].on; renderList(); draw(); commit(); }
     if (a === 'dup') dupLight(i);
     if (a === 'del') delLight(i);
     return; }
@@ -904,83 +1108,125 @@ $('props').addEventListener('input', e => {
   if (k === 'z') setDepthKeepUV(L, v); else L[k] = v;
   syncPropOutputs(); draw();
 });
+$('props').addEventListener('change', () => commit());
 $('props').addEventListener('click', e => {
   const L = curLight(); if (!L) return; const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.kelvin) { L.col = kelvin(+t.dataset.kelvin); renderList(); renderProps(); draw(); return; }
-  if (t.dataset.sun) { const s = SUNS[t.dataset.sun]; Object.assign(L, {az:s.az, el:s.el, I:s.I, col:kelvin(s.k)}); renderList(); renderProps(); draw(); return; }
-  if (t.dataset.act === 'aim') { const tz = surfZ(.5, .5); [L.tx, L.ty, L.tz] = worldAt(.5, .5, tz); draw(); }
+  if (t.dataset.kelvin) { L.col = kelvin(+t.dataset.kelvin); renderList(); renderProps(); draw(); commit(); return; }
+  if (t.dataset.sun) { const s = SUNS[t.dataset.sun]; Object.assign(L, {az:s.az, el:s.el, I:s.I, col:kelvin(s.k)}); renderList(); renderProps(); draw(); commit(); return; }
+  if (t.dataset.act === 'aim') { const tz = surfZ(.5, .5); [L.tx, L.ty, L.tz] = worldAt(.5, .5, tz); draw(); commit(); }
 });
-$('viewSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.view = +b.dataset.v; for (const x of $('viewSeg').children) x.classList.toggle('on', x === b); draw(); });
-const holdOn = on => { S.hold = on; draw(); };
-$('hold').addEventListener('pointerdown', () => holdOn(true)); for (const ev of ['pointerup','pointerleave','pointercancel']) $('hold').addEventListener(ev, () => holdOn(false));
-$('reset').addEventListener('click', () => { for (const [id, v] of [['expo',1],['flat',.3],['spec',.35],['rough',.45],['bump',S.hasN ? 0 : .15],['dr',.545],['sky',.045],['smooth',2]]) $(id).value = v;
-  if (S.depRaw) smoothDepth(); S.lights = S.img ? [newLight('point')] : []; S.sel = S.lights.length ? 0 : -1; refreshOut(); refreshLights(); });
 $('exportBtn').addEventListener('click', exportPNG);
-stage.addEventListener('dragover', e => { e.preventDefault(); stage.classList.add('over'); });
-stage.addEventListener('dragleave', e => { if (!stage.contains(e.relatedTarget)) stage.classList.remove('over'); });
-stage.addEventListener('drop', e => { e.preventDefault(); stage.classList.remove('over'); if (e.dataTransfer.files.length) openFiles(e.dataTransfer.files); });
+$('keysBtn').addEventListener('click', showKeys);
+$('fullBtn').addEventListener('click', () => setFull(!S.full));
+view.addEventListener('dragover', e => { e.preventDefault(); view.classList.add('over'); });
+view.addEventListener('dragleave', e => { if (!view.contains(e.relatedTarget)) view.classList.remove('over'); });
+view.addEventListener('drop', e => { e.preventDefault(); view.classList.remove('over'); if (e.dataTransfer.files.length) openFiles(e.dataTransfer.files); });
 $('panel').addEventListener('dragover', e => e.preventDefault());
 $('panel').addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) openFiles(e.dataTransfer.files); });
-/* remember which sections are open */
+/* remember which sections are open (map tuning always starts closed) */
 const SEC_KEY = 'rilight.sections';
-try { const st = JSON.parse(localStorage.getItem(SEC_KEY) || '{}'); for (const d of document.querySelectorAll('details.sec')) if (d.dataset.sec in st) d.open = st[d.dataset.sec]; } catch (e) {}
+try { const st = JSON.parse(localStorage.getItem(SEC_KEY) || '{}'); for (const d of document.querySelectorAll('details.sec')) if (d.dataset.sec !== 'maptune' && d.dataset.sec in st) d.open = st[d.dataset.sec]; } catch (e) {}
 for (const d of document.querySelectorAll('details.sec')) d.addEventListener('toggle', () => { try { const st = {}; for (const x of document.querySelectorAll('details.sec')) st[x.dataset.sec] = x.open; localStorage.setItem(SEC_KEY, JSON.stringify(st)); } catch (e) {} drawTop(); });
 
-/* dragging on the image: light keeps its depth (world), target sticks to the surface */
-let drag = null;
+/* ---------- on the image: left button drags lights, right button held shows the original ---------- */
+let drag = null, moved = false;
 function uvOf(e){ const r = frame.getBoundingClientRect(); return [Math.min(1.2, Math.max(-.2, (e.clientX-r.left)/r.width)), Math.min(1.2, Math.max(-.2, 1-(e.clientY-r.top)/r.height))]; }
-frame.addEventListener('pointerdown', e => {
+view.addEventListener('contextmenu', e => e.preventDefault());
+view.addEventListener('pointerdown', e => {
   if (!S.img) return;
+  if (e.button === 2) { S.hold = true; view.setPointerCapture(e.pointerId); draw(); return; }
+  if (e.button !== 0 || !frame.contains(e.target)) return;
   const h = e.target.closest('[data-kind]');
   if (h) { S.sel = +h.dataset.i; drag = h.dataset.kind; renderList(); renderProps(); }
   else { const L = curLight(); if (!L || L.type === 'sun') return; drag = 'light'; }
-  frame.setPointerCapture(e.pointerId); moveDrag(e);
+  moved = false; view.setPointerCapture(e.pointerId); moveDrag(e);
 });
 function moveDrag(e){
-  if (!drag) return; const L = curLight(); if (!L || L.type === 'sun') return; const [u, v] = uvOf(e);
+  if (!drag) return; const L = curLight(); if (!L || L.type === 'sun') return; const [u, v] = uvOf(e); moved = true;
   if (drag === 'light') [L.x, L.y] = worldAt(u, v, L.z);
   else { const uu = Math.min(1, Math.max(0, u)), vv = Math.min(1, Math.max(0, v)); [L.tx, L.ty, L.tz] = worldAt(uu, vv, surfZ(uu, vv)); }
   draw();
 }
-frame.addEventListener('pointermove', moveDrag);
-for (const ev of ['pointerup','pointercancel']) frame.addEventListener(ev, () => { drag = null; });
-frame.addEventListener('wheel', e => { const L = curLight(); if (!L || L.type === 'sun') return; e.preventDefault(); setDepthKeepUV(L, L.z*(e.deltaY > 0 ? 1.05 : 1/1.05)); syncPropOutputs(); draw(); }, {passive:false});
+view.addEventListener('pointermove', moveDrag);
+for (const ev of ['pointerup','pointercancel']) view.addEventListener(ev, e => {
+  if (S.hold && (e.button === 2 || ev === 'pointercancel')) { S.hold = false; draw(); }
+  if (drag) { drag = null; if (moved) { syncPropOutputs(); commit(); } }
+});
+let wheelT = 0;
+frame.addEventListener('wheel', e => { const L = curLight(); if (!L || L.type === 'sun') return; e.preventDefault(); setDepthKeepUV(L, L.z*(e.deltaY > 0 ? 1/1.05 : 1.05)); syncPropOutputs(); draw(); clearTimeout(wheelT); wheelT = setTimeout(commit, 500); }, {passive:false});
+
+/* ---------- full screen (F) ---------- */
+async function setFull(on){
+  if (on === S.full) return; S.full = on; $('app').classList.toggle('full', on); hideTip();
+  try {
+    if (host && host.setFullscreen) await host.setFullscreen(on);
+    else if (on && !document.fullscreenElement && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+    else if (!on && document.fullscreenElement) await document.exitFullscreen();
+  } catch (e) { /* the frame may not allow it: the app still fills the window */ }
+  if (on) flash('Toàn màn hình · bấm F hoặc Esc để trở về', 2200); else $('toast').hidden = true;
+  setTimeout(layout, 60);
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && S.full && !host) setFull(false); });
+
+/* ---------- keyboard ---------- */
+function showKeys(){
+  const dl = document.createElement('dl'); dl.className = 'keys';
+  for (const [k, d] of [['Ctrl+V', 'Dán ảnh (trỏ vào ô nào thì dán vào ô đó)'], ['Ctrl+C', 'Chép ảnh kết quả; trỏ vào một ô thì chép ảnh trong ô đó'], ['Ctrl+Z', 'Hoàn tác'], ['Ctrl+Shift+Z', 'Làm lại (hoặc Ctrl+Y)'],
+    ['Ctrl+S', 'Lưu dự án'], ['Ctrl+Shift+S', 'Lưu dự án thành tệp khác'], ['Ctrl+O', 'Mở dự án'], ['F', 'Toàn màn hình, Esc để trở về'], ['H', 'Ẩn/hiện nút đèn trên ảnh'],
+    ['F2', 'Đổi tên đèn đang chọn'], ['Delete', 'Xoá đèn đang chọn'], ['Giữ chuột phải', 'Xem ảnh gốc'], ['Cuộn chuột', 'Trên ảnh: đẩy đèn lại gần / ra xa. Trên dải ảnh: cuộn ngang']]) {
+    const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.innerHTML = k.split('+').map(x => '<span class="k">' + esc(x) + '</span>').join(' + '); dd.textContent = d; dl.append(dt, dd);
+  }
+  dialog({title: 'Phím tắt', body: dl});
+}
 window.addEventListener('keydown', e => {
-  if (/input|select|textarea/i.test(e.target.tagName) && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
+  if (!$('modal').hidden) return;
+  if (/input|select|textarea/i.test(e.target.tagName) && !/range|checkbox|color/.test(e.target.type)) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
-  if (mod && k === 's') { e.preventDefault(); saveProject(); return; }
+  if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if (mod && k === 'y') { e.preventDefault(); redo(); return; }
+  if (mod && k === 's') { e.preventDefault(); saveProject(e.shiftKey); return; }
   if (mod && k === 'o') { e.preventDefault(); $('projIn').click(); return; }
-  if (mod && k === 'c' && !String(window.getSelection())) { e.preventDefault(); copyResult(); return; }
+  if (mod && k === 'c' && !String(window.getSelection())) { e.preventDefault(); if (hoverSlot && S.slot[hoverSlot]) copySlot(hoverSlot); else copyResult(); return; }
   if (mod || e.altKey) return;
-  if (k === 'h') { $('app').classList.toggle('nopanel'); setTimeout(layout, 0); }
-  if (e.key === 'F2' && curLight()) { e.preventDefault(); const d = document.querySelector('details[data-sec="lights"]'); if (!d.open) d.open = true; startRename(S.sel); }
+  if (k === 'escape') { if (S.full) setFull(false); toggleMenu(false); return; }
+  if (k === 'f') { e.preventDefault(); setFull(!S.full); return; }
+  if (k === 'h') { S.handles = !S.handles; draw(); flash(S.handles ? 'Đã hiện nút đèn.' : 'Đã ẩn nút đèn · bấm H để hiện lại.', 1800); return; }
+  if (e.key === 'F2' && curLight()) { e.preventDefault(); const d = document.querySelector('details[data-sec="lights"]'); if (!d.open) d.open = true; startRename(S.sel); return; }
   if (e.key === 'Delete' && curLight()) delLight(S.sel);
 });
 
-/* ---------- desktop app: version and self-update ---------- */
+/* ---------- desktop app: version and self-update (status bar, like RiFilmFilter) ---------- */
+let updNotes = '', updVer = '';
 if (host && host.version) {
-  host.version().then(v => { $('ver').textContent = v; }).catch(() => {});
-  $('updBtn').hidden = false;
-  const showUpd = s => { if (!s || s.state !== 'ready') return; $('updTxt').textContent = 'Đã tải xong RiLight ' + s.version + '. Bấm để dùng ngay, hoặc lần sau mở app là có bản mới.'; $('updNotes').textContent = s.notes || '(không có mô tả)'; $('upd').hidden = false; };
+  host.version().then(v => { $('verTxt').textContent = 'RiLight ' + v; }).catch(() => {});
+  $('updWrap').hidden = false;
+  const showUpd = s => { if (!s || s.state !== 'ready') return; updVer = s.version; updNotes = s.notes || ''; $('updTxt').textContent = 'Đã tải RiLight ' + s.version; $('updBox').hidden = false; $('updWrap').hidden = true; };
   if (host.onUpdate) host.onUpdate(showUpd);
   if (host.updateStatus) host.updateStatus().then(showUpd).catch(() => {});
-  $('updGo').addEventListener('click', () => { $('updGo').disabled = true; host.applyUpdate().catch(e => { $('updGo').disabled = false; flash('Không cập nhật được: ' + e); }); });
+  $('updGo').addEventListener('click', async () => {
+    if (S.dirty && S.img) { const r = await dialog({title: 'Khởi động lại để cập nhật?', body: 'Dự án hiện tại có thay đổi chưa lưu. Lưu trước khi khởi động lại nếu bạn cần giữ chúng.', buttons: [{label: 'Huỷ'}, {label: 'Lưu rồi khởi động lại'}, {label: 'Khởi động lại ngay', pri: true}]}); if (r < 1) return; if (r === 1) { await saveProject(false); if (S.dirty) return; } }
+    host.applyUpdate().catch(e => flash('Không cập nhật được: ' + e, 6000));
+  });
+  $('updNotes').addEventListener('click', () => dialog({title: 'Có gì mới trong RiLight ' + updVer, body: updNotes || '(không có mô tả)'}));
   $('updBtn').addEventListener('click', async () => {
-    $('updBtn').disabled = true; flash('Đang kiểm tra cập nhật…');
+    $('updBtn').disabled = true; flash('Đang kiểm tra cập nhật…', 8000);
     try { const s = await host.checkUpdate();
-      if (s.state === 'ready') { showUpd(s); flash('Đã tải xong bản ' + s.version + '.'); }
+      if (s.state === 'ready') { showUpd(s); flash('Đã tải xong bản ' + s.version + '. Bấm "Khởi động lại ngay" ở góc dưới để dùng.', 5000); }
       else if (s.state === 'latest') flash('Bạn đang dùng bản mới nhất.');
       else flash(s.message || 'Chưa có bản cập nhật.');
     } catch (e) { flash('Không kiểm tra được cập nhật: ' + e); }
     $('updBtn').disabled = false;
   });
-}
+} else { $('verTxt').textContent = 'RiLight · bản web'; $('webWrap').hidden = false; }
 
 /* ---------- desktop app: files opened from Explorer ---------- */
-if (host && host.onOpen) { host.onOpen(f => openFiles([new File([f.data], f.name)])); if (host.ready) host.ready(); }
+if (host && host.onOpen) {
+  host.onOpen(f => { const file = new File([f.data], f.name); if (isProj(file)) openProject(file, f.path); else openFiles([file]); });
+  if (host.ready) host.ready();
+}
 
 /* ---------- start ---------- */
-refreshOut(); renderSlots(); refreshLights(); mapStatus(); showStage();
+refreshOut(); renderSlots(); refreshLights(); showStage(); resetHistory();
 }
 </script>
 </body>

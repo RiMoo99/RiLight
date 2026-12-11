@@ -19,7 +19,11 @@ THÊM ẢNH
 - Thả cả 3 tệp một lúc vào khung ảnh: app tự nhận map theo tên (có "depth", "normal").
 
 PHÍM TẮT
-- Ctrl+V dán ảnh · Ctrl+C chép ảnh kết quả · Ctrl+S lưu dự án · Ctrl+O mở dự án
-- F2 đổi tên đèn · Delete xoá đèn · H ẩn/hiện bảng điều khiển
+- Ctrl+V dán ảnh · Ctrl+C chép ảnh kết quả (trỏ vào ô map thì chép map đó)
+- Ctrl+Z hoàn tác · Ctrl+Shift+Z làm lại
+- Ctrl+S lưu · Ctrl+Shift+S lưu thành · Ctrl+O mở dự án
+- F toàn màn hình (Esc để trở về) · H ẩn/hiện nút đèn
+- F2 đổi tên đèn · Delete xoá đèn
+- Giữ chuột phải trên ảnh: xem ảnh gốc · Cuộn chuột trên ảnh: kéo đèn lại gần / đẩy ra xa
 
 Mã nguồn và các bản phát hành: https://github.com/RiMoo99/RiLight
