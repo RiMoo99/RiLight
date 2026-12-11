@@ -1,6 +1,6 @@
 [package]
 name = "rilight"
-version = "1.1.1"
+version = "1.1.2"
 description = "RiLight - chiếu sáng lại ảnh từ map độ sâu và pháp tuyến"
 edition = "2021"
 rust-version = "1.94"
