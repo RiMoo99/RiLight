@@ -1795,7 +1795,7 @@ dependencies = [
 
 [[package]]
 name = "jiff-core"
-version = "1.1.2"
+version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c"
 dependencies = [
@@ -2814,7 +2814,7 @@ dependencies = [
 
 [[package]]
 name = "rilight"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "serde",
  "serde_json",
