@@ -246,14 +246,28 @@ mod win {
         use winreg::{enums::HKEY_CURRENT_USER, RegKey};
         let exe = std::env::current_exe()?;
         let exe = exe.to_string_lossy();
+        // The .rilight icon: the lamp on a transparent background, kept beside the user's data
+        // (the updater replaces only RiLight.exe, so the icon travels inside it).
+        const FILE_ICON: &[u8] = include_bytes!("../icons/rilight-file.ico");
+        let mut changed = false;
+        let icon = std::env::var_os("LOCALAPPDATA")
+            .map(|d| std::path::PathBuf::from(d).join("RiLight").join("rilight-file.ico"))
+            .and_then(|path| {
+                if std::fs::read(&path).ok().as_deref() != Some(FILE_ICON) {
+                    std::fs::create_dir_all(path.parent()?).ok()?;
+                    std::fs::write(&path, FILE_ICON).ok()?;
+                    changed = true;
+                }
+                Some(format!("\"{}\",0", path.to_string_lossy()))
+            })
+            .unwrap_or_else(|| format!("\"{exe}\",0"));
         let want: [(&str, String); 4] = [
             (r"Software\Classes\.rilight", "RiLight.Project".into()),
             (r"Software\Classes\RiLight.Project", "Dự án RiLight".into()),
-            (r"Software\Classes\RiLight.Project\DefaultIcon", format!("\"{exe}\",0")),
+            (r"Software\Classes\RiLight.Project\DefaultIcon", icon),
             (r"Software\Classes\RiLight.Project\shell\open\command", format!("\"{exe}\" \"%1\"")),
         ];
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-        let mut changed = false;
         for (path, value) in want.iter() {
             let (key, _) = hkcu.create_subkey(path)?;
             let current: String = key.get_value("").unwrap_or_default();
