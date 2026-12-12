@@ -1,4 +1,6 @@
-## RiLight 1.1.2
+## RiLight 1.1.3
 
-- Logo mới, thân thiện hơn: bóng đèn híp mắt cười.
-- Nhận map theo tên tệp thêm hai kiểu viết tắt: `dp` là map độ sâu, `nm` là map pháp tuyến (ví dụ `xe_tang_dp.png`, `xe_tang_nm.png`).
+- Logo mới: con mắt có đốm sáng, nét liền đơn giản. Mỗi lần lưu dự án, logo biến thành bóng đèn rồi lần sau trở lại thành mắt; 5 phút không lưu logo cũng tự đổi một lần.
+- Khi app đang bận (xuất ảnh, mở dự án, đọc ảnh lớn) logo chạy liên tục để báo đang làm việc.
+- Biểu tượng app và favicon đổi theo logo mới.
+- Ô tên dự án cách tên app thoáng hơn.
