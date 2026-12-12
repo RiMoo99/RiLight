@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RiLight · hoạt cảnh logo</title>
+<meta name="claude:search" content="Bảng chỉnh hai hoạt cảnh logo RiLight: con mắt biến thành bóng đèn và ngược lại. Chỉnh hình dạng mắt, đèn, tia sáng, nét dưới và con ngươi; chỉnh thời lượng, độ chồng nhịp, lực nảy và thứ tự tia của từng nhịp; phát, phát chậm, kéo thanh thời gian. Nền tối, nét vàng sợi đốt. Giống một timeline diễn hoạt kiểu After Effects.">
+<style>
+:root{color-scheme:dark;--bg:#111214;--panel:#191a1e;--line:#2b2d33;--ink:#ecebe6;--mute:#9b9da4;--acc:#ffb35c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:22px 16px 40px}
+h1{font-size:22px;margin:0 0 4px;line-height:1.15}
+.sub{color:var(--mute);margin:0 0 18px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:18px;margin-top:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:12px;align-content:start}
+.card h2{margin:0;font-size:16px}
+.note{color:var(--mute);font-size:13px;margin:0}
+.stage{background:#0a0a0b;border-radius:10px;display:grid;place-items:center;aspect-ratio:1/1;max-height:330px;width:100%}
+.stage svg{width:min(290px,80%);height:auto}
+.shape{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:16px;align-items:start}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pair svg{width:90%}
+@media(max-width:760px){.shape{grid-template-columns:minmax(0,1fr)}}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select,textarea{font:inherit;color:inherit}
+button{min-height:34px;padding:4px 12px;border-radius:8px;border:1px solid var(--line);background:#23252a;cursor:pointer}
+button:hover{border-color:#464950}
+button.pri{background:var(--acc);color:#1b1206;border-color:var(--acc);font-weight:600}
+select{background:#23252a;border:1px solid var(--line);border-radius:7px;padding:3px 6px;width:100%}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+label.chk{display:flex;gap:6px;align-items:center;color:var(--mute);font-size:13px}
+input[type=range]{accent-color:var(--acc);width:100%;height:22px}
+input[type=checkbox]{accent-color:var(--acc)}
+.scrub{display:grid;grid-template-columns:1fr 4.8em;gap:8px;align-items:center;font-variant-numeric:tabular-nums;color:var(--mute);font-size:12.5px}
+.tl{display:grid;gap:3px}
+.tl .bar{position:relative;height:15px;background:#141518;border-radius:4px}
+.tl .bar i{position:absolute;top:2px;bottom:2px;border-radius:3px;background:#3a3d44}
+.tl .bar i.on{background:var(--acc)}
+.tl .bar b{position:absolute;left:4px;top:0;font-size:10.5px;font-weight:500;color:#d8d8d8;white-space:nowrap;pointer-events:none;line-height:15px}
+.tl .head{position:absolute;top:0;bottom:0;width:2px;background:#fff;opacity:.7;pointer-events:none}
+.ph{border:1px solid var(--line);border-radius:10px;background:#1d1e23}
+.ph>summary{list-style:none;display:grid;grid-template-columns:1.6em minmax(0,1fr) auto;gap:6px;align-items:center;padding:7px 10px;cursor:pointer}
+.ph>summary::-webkit-details-marker{display:none}
+.ph>summary .no{color:var(--mute);font-variant-numeric:tabular-nums}
+.ph>summary .tm{color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}
+.ph.on>summary{color:var(--acc)}
+.ph .body{padding:2px 10px 10px;display:grid;gap:2px}
+.row{display:grid;grid-template-columns:minmax(0,11.5em) minmax(0,1fr) 3.4em;gap:8px;align-items:center;min-height:28px;font-size:13px}
+.row span{color:#cfcfcf}
+.row output{color:var(--mute);text-align:right;font-variant-numeric:tabular-nums;font-size:12.5px}
+.row.t span{color:var(--ink);font-weight:600}
+.sep{border-top:1px solid #2a2c31;margin:4px 0}
+.phs{display:grid;gap:6px}
+textarea{width:100%;min-height:90px;background:#0f1012;border:1px solid var(--line);border-radius:8px;padding:8px;font:12px/1.4 ui-monospace,Consolas,monospace}
+.msg{color:var(--acc);font-size:12.5px;min-height:1.2em}
+body.frame{background:#111214}
+body.frame main{display:none}
+#fr{display:none}
+body.frame #fr{display:block;width:100vw;height:100vh}
+</style>
+</head>
+<body>
+<svg id="fr" viewBox="-8 -6 80 80"></svg>
+<main>
+  <h1>Hoạt cảnh logo RiLight</h1>
+  <p class="sub">Hai bản tách riêng, dùng chung một bộ hình dạng. Mọi thay đổi được nhớ trong trình duyệt này. Chỉnh xong bấm "Sao chép cấu hình" rồi dán cho Claude để xuất GIF đúng như vậy.</p>
+
+  <section class="card">
+    <h2>Hình dạng</h2>
+    <div class="shape">
+      <div class="pair"><div class="stage"><svg viewBox="-8 -6 80 80" id="pvE"></svg></div><div class="stage"><svg viewBox="-8 -6 80 80" id="pvL"></svg></div></div>
+      <div id="shapeRows"></div>
+    </div>
+    <div class="ctl"><button id="copyBtn" class="pri">Sao chép cấu hình</button><button id="pasteBtn">Dán cấu hình…</button><button id="resetShape">Hình dạng về mặc định</button><span class="msg" id="msg"></span></div>
+    <div id="pasteBox" hidden><textarea id="pasteTa" aria-label="Cấu hình" placeholder="Dán cấu hình vào đây"></textarea><div class="ctl" style="margin-top:6px"><button class="pri" id="pasteGo">Áp dụng</button><button id="pasteNo">Đóng</button></div></div>
+  </section>
+
+  <div class="g" id="cards"></div>
+</main>
+<script>
+{
+const ACC = '#ffb35c', CX = 32, CY = 36;
+const lerp = (a, b, t) => a + (b - a)*t;
+const clamp = x => Math.max(0, Math.min(1, x));
+const f = v => v.toFixed(2);
+const cub = (p0, p1, p2, p3, t) => { const u = 1-t; return [u*u*u*p0[0]+3*u*u*t*p1[0]+3*u*t*t*p2[0]+t*t*t*p3[0], u*u*u*p0[1]+3*u*u*t*p1[1]+3*u*t*t*p2[1]+t*t*t*p3[1]]; };
+
+/* ===== shape settings ===== */
+const SHAPE = [
+  ['Con mắt'],
+  ['eyeW', 'Độ rộng mắt', 16, 30, .5, 26],
+  ['eyeT', 'Độ cao mi trên', 6, 20, .5, 14],
+  ['eyeB', 'Độ sâu mi dưới', 4, 18, .5, 10.5],
+  ['Đèn'],
+  ['lampR', 'Bán kính đèn', 9, 22, .5, 15],
+  ['Tia sáng'],
+  ['rayN', 'Số tia', 3, 7, 1, 5],
+  ['rayLen', 'Độ dài tia', 2, 12, .5, 6],
+  ['rayGap', 'Khoảng cách tới viền', 1, 10, .5, 4.5],
+  ['fanE', 'Góc giữa các tia (mắt)', 10, 40, 1, 25],
+  ['fanL', 'Góc giữa các tia (đèn)', 15, 60, 1, 40],
+  ['Nét dưới'],
+  ['undGap', 'Cách mi dưới', 3, 12, .5, 6.5],
+  ['undLen', 'Độ dài (mắt)', .15, .9, .01, .42],
+  ['undSpan', 'Độ dài (đèn, độ)', 15, 120, 1, 40],
+  ['undAt', 'Vị trí (đèn, độ)', 0, 120, 1, 50],
+  ['Con ngươi và nét'],
+  ['pup', 'Cỡ đốm sáng', 3, 12, .2, 7.8],
+  ['sw', 'Độ dày nét', 1.5, 5, .1, 3.2]
+];
+const SDEF = Object.fromEntries(SHAPE.filter(r => r.length > 1).map(r => [r[0], r[5]]));
+
+function geo(S){
+  const w = S.eyeW, t = S.eyeT, b = S.eyeB, R = S.lampR, k = R*.5523;
+  const EYE = [[-w,0],[-.77*w,.667*b],[-.385*w,b],[0,b],[.385*w,b],[.77*w,.667*b],[w,0],[.77*w,-.571*t],[.385*w,-t],[0,-t],[-.385*w,-t],[-.77*w,-.571*t],[-w,0]].map(p => [CX+p[0], CY+p[1]]);
+  const LAMP = [[-R,0],[-R,k],[-k,R],[0,R],[k,R],[R,k],[R,0],[R,-k],[k,-R],[0,-R],[-k,-R],[-R,-k],[-R,0]].map(p => [CX+p[0], CY+p[1]]);
+  const LID = [[-w,0],[-.577*w,1.333*b],[.577*w,1.333*b],[w,0]].map(p => [CX+p[0], CY+p[1]]);
+  const n = Math.round(S.rayN), mid = (n-1)/2;
+  const angE = [...Array(n)].map((_, i) => -90 + (i - mid)*S.fanE), angL = [...Array(n)].map((_, i) => -90 + (i - mid)*S.fanL);
+  const rE = angE.map(a => { /* distance from the centre to the upper lid along the ray */
+    const d = [Math.cos(a*Math.PI/180), Math.sin(a*Math.PI/180)]; let best = t, bd = 1e9;
+    for (let s = 6; s < 12; s += 3) for (let i = 0; i <= 120; i++) { const p = cub(EYE[s], EYE[s+1], EYE[s+2], EYE[s+3], i/120), vx = p[0]-CX, vy = p[1]-CY, cr = Math.abs(vx*d[1] - vy*d[0]); if (vx*d[0] + vy*d[1] > 0 && cr < bd) { bd = cr; best = Math.hypot(vx, vy); } }
+    return best; });
+  return {EYE, LAMP, LID, n, angE, angL, rE};
+}
+function lidOff(LID, t, d){ const p = cub(...LID, t), e = .001, q = cub(...LID, Math.min(1, t+e)), r = cub(...LID, Math.max(0, t-e)); const dx = q[0]-r[0], dy = q[1]-r[1], l = Math.hypot(dx, dy) || 1; return [p[0] - dy/l*d, p[1] + dx/l*d]; }
+
+/* state: m (0 eye, 1 lamp), s (corner pull), sx/sy (squash), ux (under line shift), u (under line slide along the lid),
+   px (pupil x), ps/psx/psy (pupil scale), rays[i] = {k, dy, o, mode} */
+function render(S, G, st){
+  const m = st.m, sx = st.sx ?? 1, sy = st.sy ?? 1, s = st.s || 0, sw = S.sw;
+  const pts = G.EYE.map((p, i) => {
+    let x = lerp(p[0], G.LAMP[i][0], m), y = lerp(p[1], G.LAMP[i][1], m);
+    const w = i === 0 || i === 12 ? -1 : i === 6 ? 1 : (i === 1 || i === 11) ? -.55 : (i === 5 || i === 7) ? .55 : 0;
+    x += w*s;
+    return [CX + (x-CX)*sx + (st.tx || 0), CY + (y-CY)*sy + (st.ty || 0)];
+  });
+  let d = 'M' + f(pts[0][0]) + ' ' + f(pts[0][1]);
+  for (let i = 1; i < 13; i += 3) d += 'C' + [pts[i], pts[i+1], pts[i+2]].map(p => f(p[0]) + ' ' + f(p[1])).join(' ');
+  const mu = Math.max(-.15, Math.min(1.15, m)), u = st.u || 0, ux = st.ux || 0, N = 20, und = [], us = st.us ?? 1, keep = 1 - clamp(st.trim || 0);
+  const t0 = .92 - S.undLen + u, a0 = (S.undAt + S.undSpan/2)*Math.PI/180, a1 = (S.undAt - S.undSpan/2)*Math.PI/180, Ru = S.lampR + S.undGap;
+  for (let i = 0; i <= N; i++) {
+    const j = i/N*us*keep, a = lidOff(G.LID, Math.max(0, Math.min(1, t0 + S.undLen*j)), S.undGap), ang = lerp(a0, a1, j), b = [CX + Ru*Math.cos(ang), CY + Ru*Math.sin(ang)];
+    const ex = lerp(a[0], b[0], mu) + ux, ey = lerp(a[1], b[1], mu);
+    und.push([CX + (ex - CX)*(1 + (sx-1)*.5) + (st.tx2 ?? st.tx ?? 0), CY + (ey - CY)*(1 + (sy-1)*.5) + (st.ty2 ?? st.ty ?? 0)]);
+  }
+  d += 'M' + und.map(p => f(p[0]) + ' ' + f(p[1])).join('L');
+  let g = `<path d="${d}" fill="none" stroke="${ACC}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  (st.rays || []).forEach((r, i) => {
+    if (i >= G.n || r.o <= .01 || r.k <= .02) return;
+    const lamp = r.mode === 'lamp', a = (-90 + ((lamp ? G.angL[i] : G.angE[i]) + 90)*(st.fan ?? 1))*Math.PI/180, r0 = lamp ? S.lampR + S.rayGap : G.rE[i] + S.rayGap, len = S.rayLen;
+    const dx = Math.cos(a), dy = Math.sin(a), k = r.k, oy = r.dy || 0;
+    g += `<path d="M${f(CX + dx*r0*k)} ${f(CY + dy*r0*k + oy)}L${f(CX + dx*(r0+len)*k)} ${f(CY + dy*(r0+len)*k + oy)}" stroke="${ACC}" stroke-width="${sw}" stroke-linecap="round" opacity="${f(Math.min(1, r.o))}"/>`;
+  });
+  const px = CX + (st.px || 0) + (st.tx2 ?? st.tx ?? 0), py = CY + (st.ty2 ?? st.ty ?? 0), ps = st.ps ?? 1, w = S.pup*ps*(st.psx ?? 1), h = S.pup*ps*(st.psy ?? 1);
+  g += `<path d="M${f(px)} ${f(py-h)}Q${f(px)} ${f(py)} ${f(px+w)} ${f(py)}Q${f(px)} ${f(py)} ${f(px)} ${f(py+h)}Q${f(px)} ${f(py)} ${f(px-w)} ${f(py)}Q${f(px)} ${f(py)} ${f(px)} ${f(py-h)}Z" fill="${ACC}" stroke="${ACC}" stroke-width="1" stroke-linejoin="round"/>`;
+  return g;
+}
+
+/* ===== easing ===== */
+const inOut = x => (x = clamp(x), x < .5 ? 4*x*x*x : 1 - Math.pow(-2*x + 2, 3)/2);
+const inOutSine = x => -(Math.cos(Math.PI*clamp(x)) - 1)/2;
+const outBack = (x, c = 1.9) => (x = clamp(x), 1 + (c+1)*Math.pow(x-1, 3) + c*Math.pow(x-1, 2));
+const inBack = (x, c = 1.9) => (x = clamp(x), (c+1)*x*x*x - c*x*x);
+const outCubic = x => 1 - Math.pow(1 - clamp(x), 3);
+const spring = (x, fr, dm) => x <= 0 ? 0 : x >= 1 ? 1 : 1 - Math.exp(-dm*x)*Math.cos(fr*x)*(1 - Math.pow(x, 6));
+const wob = (x, fr, dm) => x <= 0 || x >= 1.2 ? 0 : Math.exp(-dm*x)*Math.sin(fr*x);
+/* order in which the rays move: rank 0..1 for ray i of n */
+const ORDERS = [['ltr', 'Trái sang phải'], ['rtl', 'Phải sang trái'], ['mid', 'Từ giữa ra'], ['out', 'Từ ngoài vào'], ['all', 'Cùng lúc']];
+function rank(o, i, n){ const mid = (n-1)/2, M = Math.max(1, n-1);
+  return o === 'rtl' ? (n-1-i)/M : o === 'mid' ? Math.abs(i-mid)/Math.max(1, mid) : o === 'out' ? 1 - Math.abs(i-mid)/Math.max(1, mid) : o === 'all' ? 0 : i/M; }
+
+/* ===== the two animations: each phase has a length, an overlap with the phase before and its own settings ===== */
+const ANIMS = {
+  A: {title: 'Bản 1 · Mắt thành đèn', note: 'Kéo căng hai khoé như dây cao su, bật ngược vào thành đèn, tia hút vào rồi mọc lên lần lượt.',
+    phases: [
+      {k: 'hold0', n: 'Giữ hình mắt', d: .5, p: []},
+      {k: 'pull', n: 'Kéo căng hai khoé (lấy đà)', d: .65, p: [['amt', 'Độ kéo', 0, 14, .5, 6], ['squash', 'Độ dẹt khi kéo', 0, .4, .01, .1], ['lift', 'Tia đẩy lên trên', 0, 10, .25, 3.5], ['liftOrder', 'Thứ tự tia đẩy lên', 'sel', ORDERS, 'ltr'], ['liftStag', 'Độ so le tia đẩy lên', 0, .8, .01, .35], ['ease', 'Kiểu kéo', 'sel', [['sine', 'Mềm'], ['cubic', 'Chậm rồi gắt'], ['lin', 'Đều']], 'sine']]},
+      {k: 'snap', n: 'Bật vào thành đèn', d: .8, p: [['bounce', 'Độ tắt nảy', 1, 10, .1, 5.2], ['freq', 'Tốc độ nảy', 4, 24, .5, 12], ['jig', 'Độ rung méo', 0, .4, .01, .14], ['suckPk', 'Tia vào hết lúc (% so với đỉnh bật)', 40, 160, 1, 100], ['order', 'Thứ tự tia hút', 'sel', ORDERS, 'mid'], ['undTrim', 'Nét dưới thu đầu phải', 0, .8, .01, .45], ['undLag', 'Nét dưới trễ nhịp (s)', 0, .4, .01, .08], ['undRet', 'Nét dưới hồi lại', 0, 1, .01, .1], ['undSmall', 'Nét dưới ngắn còn', .05, 1, .01, .2], ['small', 'Con ngươi thu nhỏ còn', .4, 1, .01, .7]]},
+      {k: 'rays', n: 'Tia mọc lần lượt', d: .75, p: [['over', 'Độ vọt của tia', 0, 5, .1, 2.6], ['stag', 'Độ so le', 0, .25, .01, .14], ['order', 'Thứ tự tia mọc', 'sel', ORDERS, 'ltr'], ['grow2', 'Độ vượt con ngươi và nét', 0, 5, .1, 1], ['undWait', 'Nét dưới chờ rồi mới bật ra (%)', 0, 80, 1, 30]]},
+      {k: 'hold1', n: 'Giữ hình đèn', d: .9, p: []}],
+    at(P, V, G, t){
+      const n = G.n, st = {m: 0, s: 0, sx: 1, sy: 1, ux: 0, u: 0, px: 0, ps: 1, psx: 1, psy: 1, rays: [...Array(n)].map(() => ({k: 1, o: 1, mode: 'eye'}))};
+      const v = V.pull;
+      if (t >= P.pull[0]) {
+        const x = P.x('pull', t), p = v.ease === 'cubic' ? x*x*x : v.ease === 'lin' ? x : inOutSine(x);
+        st.s = v.amt*p; st.sy = 1 - v.squash*p; st.ux = st.s; st.psx = 1 + .18*p; st.psy = 1 - .12*p;
+        const ls = v.liftStag ?? .35, lo = v.liftOrder || 'ltr';
+        st.rays.forEach((r, i) => { const xi = clamp((x - rank(lo, i, n)*ls)/Math.max(.05, 1 - ls)), pi = v.ease === 'cubic' ? xi*xi*xi : v.ease === 'lin' ? xi : inOutSine(xi); r.dy = -v.lift*pi; r.k = 1 + .03*pi; });
+      }
+      if (t >= P.snap[0]) {
+        const w = V.snap, q = P.x('snap', t), s0 = st.s;
+        st.m = spring(q, w.freq, w.bounce); st.s = s0*Math.max(0, 1 - outCubic(q*3.2)); st.ux = st.s;
+        const wb = wob(q, w.freq*1.25, w.bounce*.85); st.sx = 1 - w.jig*wb; st.sy = (1 + w.jig*wb) - v.squash*Math.max(0, 1 - q*4);
+        st.psx = 1 - 1.8*w.jig*wb; st.psy = 1 + 1.8*w.jig*wb;
+        const D = Math.max(.01, P.d('snap')), win = Math.min(1, Math.PI/w.freq*w.suckPk/100);
+        st.rays.forEach((r, i) => { const z = clamp(q/win*(1 + rank(w.order, i, n)*.3) - rank(w.order, i, n)*.3); r.k = (1 - inBack(z, 2.2))*1.03; r.dy = -v.lift*(1 - z); r.o = 1 - clamp((z - .45)/.4); });
+        const lq = clamp((t - P.snap[0] - w.undLag)/D); st.trim = w.undTrim*(lq < .3 ? outCubic(lq/.3) : 1 - w.undRet*inOutSine((lq - .3)/.5));
+        const e5 = outCubic(q/.5); st.ps = 1 - (1 - w.small)*e5; st.us = 1 - (1 - w.undSmall)*e5;
+      }
+      if (t >= P.rays[0]) {
+        const w = V.rays, D = Math.max(.01, P.d('rays')), span = Math.max(.15, 1 - w.stag*(n-1));
+        st.rays.forEach((r, i) => { const z = clamp((t - P.rays[0] - rank(w.order, i, n)*(n-1)*w.stag*D)/(D*span)); r.mode = 'lamp'; r.k = z > 0 ? outBack(z, w.over) : 0; r.o = clamp(z*4); });
+        const z0 = clamp((t - P.rays[0])/(D*span)), wt = w.undWait/100, zu = clamp((t - P.rays[0] - wt*D)/(D*span));
+        st.ps = lerp(V.snap.small, 1, outBack(z0, w.grow2)); st.us = lerp(V.snap.undSmall, 1, outBack(zu, w.grow2));
+        st.trim = V.snap.undTrim*(1 - V.snap.undRet)*(1 - clamp(zu*1.6));
+      }
+      return st;
+    }},
+  B: {title: 'Bản 2 · Đèn thành mắt', note: 'Đèn co lại hút tia vào, mắt mọc ra và rung, tia bắn ra rồi hạ xuống từng cái, mắt liếc soi đèn rồi trở về.',
+    phases: [
+      {k: 'hold0', n: 'Giữ hình đèn', d: .5, p: []},
+      {k: 'suck', n: 'Co lại, hút tia vào (lấy đà)', d: .45, p: [['up', 'Phồng lên lấy đà', 0, .3, .01, .1], ['upEnd', 'Phồng xong lúc (%)', 10, 70, 1, 30], ['shrink', 'Độ co', 0, .4, .01, .12], ['shake', 'Độ rung (dịch trái phải, lên xuống)', 0, 3, .05, .8], ['counter', 'Con ngươi, nét dưới rung ngược (tỉ lệ)', 0, 1, .01, .35], ['shakeSpd', 'Tốc độ rung', .2, 4, .05, 1], ['kick', 'Tia bị đẩy nảy lên', 0, .6, .01, .25], ['fast', 'Tia hút vào xong sau (%)', 5, 100, 1, 18], ['order', 'Thứ tự tia hút', 'sel', ORDERS, 'rtl'], ['pupS', 'Con ngươi thu nhỏ còn', .3, 1, .01, .6]]},
+      {k: 'grow', n: 'Mắt mọc ra và rung', d: .9, p: [['bounce', 'Độ tắt nảy', 1, 10, .1, 4.6], ['freq', 'Tốc độ nảy', 4, 24, .5, 10], ['jig', 'Độ rung', 0, .4, .01, .16], ['shoot', 'Tia bắn ra xa', 0, 4, .1, 2.4]]},
+      {k: 'drop', n: 'Tia hạ xuống từng cái', d: .8, p: [['h', 'Độ cao rơi', 0, 30, .5, 12], ['over', 'Độ nảy khi chạm', 0, 5, .1, 2.2], ['stag', 'Độ so le', 0, .25, .01, .13], ['order', 'Thứ tự tia hạ', 'sel', ORDERS, 'ltr']]},
+      {k: 'look', n: 'Liếc sang một bên', d: .45, p: [['dir', 'Hướng liếc', 'sel', [['l', 'Trái'], ['r', 'Phải']], 'l'], ['eye', 'Con ngươi dời', 0, 10, .25, 4], ['und', 'Nét dưới trượt', 0, .5, .01, .2], ['over', 'Độ vượt', 0, 4, .1, 1.6]]},
+      {k: 'lookHold', n: 'Giữ ánh nhìn', d: .5, p: []},
+      {k: 'back', n: 'Trở về giữa', d: .5, p: [['over', 'Độ vượt khi về', 0, 4, .1, 2.2]]},
+      {k: 'hold1', n: 'Giữ hình mắt', d: .8, p: []}],
+    at(P, V, G, t){
+      const n = G.n, st = {m: 1, s: 0, sx: 1, sy: 1, ux: 0, u: 0, px: 0, ps: 1, psx: 1, psy: 1, rays: [...Array(n)].map(() => ({k: 1, o: 1, mode: 'lamp'}))};
+      let base = 1;
+      if (t >= P.suck[0]) {
+        const w = V.suck, q = P.x('suck', t), p = inOut(q);
+        /* swell a little (anticipation), touching the rays, then shrink while shaking on x and y */
+        const ue = w.upEnd/100, rise = Math.pow(clamp(q/ue), 1.6), dn = outCubic((q - ue)/(1 - ue));
+        const sc = q < ue ? 1 + w.up*rise : (1 + w.up) - (w.up + w.shrink)*dn; base = sc; st.sx = st.sy = sc;
+        st.ps = q < ue ? 1 + w.up*rise : lerp(1 + w.up, w.pupS, dn);
+        const env = Math.sin(Math.PI*clamp((q - ue)/(1 - ue)));
+        const sp = w.shakeSpd ?? 1; st.tx = w.shake*env*Math.sin(q*Math.PI*9*sp); st.ty = w.shake*.8*env*Math.cos(q*Math.PI*7*sp);
+        st.tx2 = -w.counter*st.tx; st.ty2 = -w.counter*st.ty;
+        const win = w.fast/100;
+        st.rays.forEach((r, i) => {
+          const rk = rank(w.order, i, n), hit = outCubic(clamp(q/ue)), z = clamp(((q - ue)/win)*(1 + rk*.25) - rk*.25);
+          r.k = (1 + w.kick*hit*(1 - z*.6))*(1 - inBack(z, 1.2)); r.o = 1 - clamp((z - .7)/.3); });
+      }
+      if (t >= P.grow[0]) {
+        const w = V.grow, q = P.x('grow', t), wb = wob(q, w.freq*1.8, w.bounce*.8), g = outCubic(q*1.6);
+        st.m = 1 - spring(q, w.freq, w.bounce);
+        const sc = lerp(base, 1, g); st.sx = sc*(1 - .45*w.jig*wb); st.sy = sc*(1 + w.jig*wb);
+        st.ps = lerp(V.suck.pupS, 1, outBack(q*1.5, 3)); st.psy = 1 + 1.2*w.jig*wb;
+        st.rays.forEach((r, i) => { const z = clamp(q*2.4 - i*.12); r.mode = 'eye'; r.k = z > 0 ? .2 + w.shoot*outCubic(z) : 0; r.o = z > 0 ? 1 - clamp((z - .25)/.5) : 0; });
+      }
+      if (t >= P.drop[0]) {
+        const w = V.drop, D = Math.max(.01, P.d('drop')), span = Math.max(.15, 1 - w.stag*(n-1));
+        st.rays.forEach((r, i) => { const z = clamp((t - P.drop[0] - rank(w.order, i, n)*(n-1)*w.stag*D)/(D*span)); r.mode = 'eye'; r.k = 1; r.dy = -w.h*(1 - outBack(z, w.over)); r.o = clamp(z*3); });
+      }
+      if (t >= P.look[0]) {
+        const w = V.look, sg = w.dir === 'r' ? 1 : -1;
+        const l = t < P.back[0] ? outBack(P.x('look', t), w.over) : 1 - outBack(P.x('back', t), V.back.over);
+        st.px = sg*w.eye*l; st.u = sg*w.und*l; st.psx = 1 - .08*Math.abs(l);
+      }
+      return st;
+    }}
+};
+
+/* ===== config: shape + per phase {d, ov, ...settings} ===== */
+const KEY = 'rilight.anim2';
+function defaults(){
+  const c = {shape: {...SDEF}};
+  for (const [a, A] of Object.entries(ANIMS)) { c[a] = {}; for (const ph of A.phases) { const o = {d: ph.d, ov: 0}; for (const p of ph.p) o[p[0]] = p[2] === 'sel' ? p[4] : p[5]; c[a][ph.k] = o; } }
+  return c;
+}
+function merge(base, add){ if (!add || typeof add !== 'object') return base;
+  for (const k of Object.keys(base)) { if (!(k in add)) continue; if (typeof base[k] === 'object') merge(base[k], add[k]); else if (typeof add[k] === typeof base[k]) base[k] = add[k]; }
+  return base; }
+let CFG = defaults();
+try {
+  const saved = localStorage.getItem(KEY);
+  if (saved) CFG = merge(defaults(), JSON.parse(saved));
+  else for (const a of ['A','B']) { const old = JSON.parse(localStorage.getItem('rilight.anim.' + a) || 'null'); if (old) for (const k in old) if (CFG[a][k]) CFG[a][k].d = +old[k]; }
+} catch (e) {}
+const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(CFG)); } catch (e) {} };
+
+function plan(A, C){
+  const P = {}, ds = {}; let end = 0, total = 0;
+  for (const ph of A.phases) { const c = C[ph.k], st = Math.max(0, end - (c.ov || 0)); P[ph.k] = [st, st + c.d]; ds[ph.k] = c.d; end = st + c.d; total = Math.max(total, end); }
+  P.total = Math.max(.01, total); P.d = k => ds[k];
+  P.x = (k, tt) => ds[k] > 0 ? clamp((tt - P[k][0])/ds[k]) : (tt >= P[k][0] ? 1 : 0);
+  return P;
+}
+
+/* ===== frame mode, used to export GIFs: #frame=A&t=1.2 (config from window.RL_CFG if set) ===== */
+const hp = new URLSearchParams(location.hash.slice(1));
+if (hp.has('frame')) {
+  document.body.classList.add('frame');
+  try { if (window.RL_CFG) CFG = merge(defaults(), window.RL_CFG); } catch (e) {}
+  const a = hp.get('frame'), A = ANIMS[a], P = plan(A, CFG[a]), G = geo(CFG.shape);
+  const t = hp.get('t') === 'end' ? P.total : Math.min(+hp.get('t'), P.total);
+  document.getElementById('fr').innerHTML = render(CFG.shape, G, A.at(P, CFG[a], G, t));
+  document.title = 'total=' + P.total.toFixed(3);
+} else {
+  const $ = id => document.getElementById(id);
+  const fmt = (v, step) => step >= 1 ? String(Math.round(v)) : step >= .1 ? (+v).toFixed(1) : (+v).toFixed(2);
+  const sliderRow = (attr, label, min, max, step, v) => `<div class="row"><span>${label}</span><input type="range" ${attr} min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${label}"><output>${fmt(v, step)}</output></div>`;
+  const selRow = (attr, label, opts, v) => `<div class="row"><span>${label}</span><select ${attr} aria-label="${label}">${opts.map(([k, n]) => `<option value="${k}"${k === v ? ' selected' : ''}>${n}</option>`).join('')}</select><output></output></div>`;
+  let G = geo(CFG.shape);
+  const players = [];
+
+  /* ---- GIF export: every pixel is a blend of the background and the accent, so a 256-step ramp between them is exact ---- */
+  const BG = [17, 18, 20], AC = [255, 179, 92];
+  function lzw(px, out){
+    const clear = 256, eoi = 257; let size = 9, next = 258, dict = new Map(), cur = 0, bits = 0; const bytes = [];
+    const emit = c => { cur |= c << bits; bits += size; while (bits >= 8) { bytes.push(cur & 255); cur >>>= 8; bits -= 8; } };
+    emit(clear); let pre = px[0];
+    for (let i = 1; i < px.length; i++) {
+      const k = px[i], key = pre*256 + k, hit = dict.get(key);
+      if (hit !== undefined) { pre = hit; continue; }
+      emit(pre);
+      if (next === 4096) { emit(clear); dict = new Map(); next = 258; size = 9; }
+      else { if (next >= (1 << size)) size++; dict.set(key, next++); }
+      pre = k;
+    }
+    emit(pre); emit(eoi); if (bits > 0) bytes.push(cur & 255);
+    out.push(8); for (let i = 0; i < bytes.length; i += 255) { const n = Math.min(255, bytes.length - i); out.push(n); for (let j = 0; j < n; j++) out.push(bytes[i+j]); } out.push(0);
+  }
+  function gifStart(W, H){
+    const o = [...'GIF89a'].map(c => c.charCodeAt(0)); o.push(W & 255, W >> 8, H & 255, H >> 8, 0xF7, 0, 0);
+    for (let i = 0; i < 256; i++) for (let c = 0; c < 3; c++) o.push(Math.round(BG[c] + (AC[c] - BG[c])*i/255));
+    o.push(0x21, 0xFF, 11, ...[...'NETSCAPE2.0'].map(c => c.charCodeAt(0)), 3, 1, 0, 0, 0);
+    return o;
+  }
+  function gifFrame(o, rgba, W, H, delay){
+    o.push(0x21, 0xF9, 4, 0, delay & 255, delay >> 8, 0, 0, 0x2C, 0, 0, 0, 0, W & 255, W >> 8, H & 255, H >> 8, 0);
+    const n = W*H, px = new Uint8Array(n), dv = [AC[0]-BG[0], AC[1]-BG[1], AC[2]-BG[2]], dd = dv[0]*dv[0] + dv[1]*dv[1] + dv[2]*dv[2];
+    for (let i = 0; i < n; i++) { const t = ((rgba[i*4]-BG[0])*dv[0] + (rgba[i*4+1]-BG[1])*dv[1] + (rgba[i*4+2]-BG[2])*dv[2])/dd; px[i] = Math.max(0, Math.min(255, Math.round(t*255))); }
+    lzw(px, o);
+  }
+  const svgImage = (inner, W) => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej;
+    im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${W}" viewBox="-8 -6 80 80"><rect x="-8" y="-6" width="80" height="80" fill="rgb(${BG})"/>${inner}</svg>`); });
+  let DL = null; try { if (window.claude && typeof window.claude.use === 'function') window.claude.use('downloads').then(d => { DL = d; }, () => {}); } catch (e) {}
+  async function makeGif(key, A, setMsg, outBox){
+    const W = 320, FPS = 30, P = plan(A, CFG[key]), n = Math.max(1, Math.round(P.total*FPS)), cv = document.createElement('canvas'); cv.width = cv.height = W;
+    const cx = cv.getContext('2d', {willReadFrequently: true}), o = gifStart(W, W); let acc = 0;
+    for (let i = 0; i < n; i++) {
+      const im = await svgImage(render(CFG.shape, G, A.at(P, CFG[key], G, Math.min(P.total, i/FPS))), W);
+      cx.drawImage(im, 0, 0, W, W);
+      acc += 100/FPS; const d = Math.round(acc); acc -= d;
+      gifFrame(o, cx.getImageData(0, 0, W, W).data, W, W, d);
+      if (i % 10 === 0) { setMsg('Đang dựng ' + i + '/' + n + ' khung…'); await new Promise(r => setTimeout(r)); }
+    }
+    o.push(0x3B);
+    const blob = new Blob([new Uint8Array(o)], {type: 'image/gif'}), name = (key === 'A' ? 'rilight-mat-thanh-den' : 'rilight-den-thanh-mat') + '.gif';
+    const url = URL.createObjectURL(blob);
+    outBox.hidden = false; outBox.innerHTML = `<img alt="GIF vừa xuất" style="width:160px;border-radius:8px;display:block" src="${url}"><p class="note">Nếu không tự lưu: nhấp chuột phải vào ảnh, chọn "Lưu ảnh thành…".</p>`;
+    if (DL) { try { await DL.save({filename: name, data: blob}); setMsg('Đã lưu ' + name + '.'); return; } catch (e) { setMsg(e && e.code === 'declined' ? 'Đã huỷ lưu.' : 'Không lưu tự động được, xem ảnh bên dưới.'); return; } }
+    setMsg('Đã dựng xong, xem ảnh bên dưới.');
+  }
+
+  /* shape panel */
+  const still = mode => ({m: mode === 'eye' ? 0 : 1, rays: [...Array(G.n)].map(() => ({k: 1, o: 1, mode}))});
+  const drawShape = () => { $('pvE').innerHTML = render(CFG.shape, G, still('eye')); $('pvL').innerHTML = render(CFG.shape, G, still('lamp')); };
+  const buildShape = () => { $('shapeRows').innerHTML = SHAPE.map(r => r.length === 1 ? `<div class="row t"><span>${r[0]}</span></div>` : sliderRow(`data-s="${r[0]}"`, r[1], r[2], r[3], r[4], CFG.shape[r[0]])).join(''); drawShape(); };
+  $('shapeRows').addEventListener('input', e => { const k = e.target.dataset.s; if (!k) return; const r = SHAPE.find(x => x[0] === k); CFG.shape[k] = +e.target.value; e.target.nextElementSibling.textContent = fmt(CFG.shape[k], r[4]); G = geo(CFG.shape); persist(); drawShape(); players.forEach(p => p.draw()); });
+  $('resetShape').onclick = () => { CFG.shape = {...SDEF}; G = geo(CFG.shape); persist(); buildShape(); players.forEach(p => p.draw()); };
+  const say = t => { $('msg').textContent = t; clearTimeout(say.t); say.t = setTimeout(() => { $('msg').textContent = ''; }, 3500); };
+  $('copyBtn').onclick = async () => { const txt = JSON.stringify(CFG); try { await navigator.clipboard.writeText(txt); say('Đã chép cấu hình.'); } catch (e) { $('pasteBox').hidden = false; $('pasteTa').value = txt; $('pasteTa').select(); say('Không chép tự động được: cấu hình đang hiện trong ô bên dưới, hãy tự chép.'); } };
+  $('pasteBtn').onclick = () => { $('pasteBox').hidden = false; $('pasteTa').value = ''; $('pasteTa').focus(); };
+  $('pasteNo').onclick = () => { $('pasteBox').hidden = true; };
+  $('pasteGo').onclick = () => { try { CFG = merge(defaults(), JSON.parse($('pasteTa').value)); G = geo(CFG.shape); persist(); buildShape(); players.forEach(p => p.rebuild()); $('pasteBox').hidden = true; say('Đã áp dụng cấu hình.'); } catch (e) { say('Cấu hình không đọc được.'); } };
+  buildShape();
+
+  /* animation cards */
+  for (const key of Object.keys(ANIMS)) {
+    const A = ANIMS[key], card = document.createElement('section');
+    card.className = 'card';
+    card.innerHTML = `<h2>${A.title}</h2><p class="note">${A.note}</p>
+      <div class="stage"><svg viewBox="-8 -6 80 80"></svg></div>
+      <div class="ctl"><button class="pri" data-a="play">Phát</button><button data-a="slow">Phát chậm ×0.25</button><label class="chk"><input type="checkbox" data-a="loop" checked> Lặp lại</label><button data-a="reset">Nhịp về mặc định</button><button data-a="gif">Xuất GIF</button><span class="msg" data-a="gmsg"></span></div><div data-a="gout" hidden></div>
+      <div class="scrub"><input type="range" min="0" max="1000" value="0" data-a="scrub" aria-label="Thời điểm"><span data-a="time">0.00 s</span></div>
+      <div class="tl"></div>
+      <div class="phs"></div>
+      ${sliderRow('data-a="speed"', 'Tốc độ phát', .25, 2, .05, 1)}`;
+    $('cards').append(card);
+    const svg = card.querySelector('svg'), scrub = card.querySelector('[data-a=scrub]'), time = card.querySelector('[data-a=time]'), tl = card.querySelector('.tl'), phs = card.querySelector('.phs'), sp = card.querySelector('[data-a=speed]');
+    let P = plan(A, CFG[key]), t = 0, playing = false, rate = 1, last = 0;
+    const draw = () => {
+      svg.innerHTML = render(CFG.shape, G, A.at(P, CFG[key], G, t));
+      scrub.value = Math.round(t/P.total*1000); time.textContent = t.toFixed(2) + ' s';
+      A.phases.forEach((ph, i) => { const on = P.d(ph.k) > 0 && t >= P[ph.k][0] && t <= P[ph.k][1]; tl.children[i]?.firstElementChild?.classList.toggle('on', on); phs.children[i]?.classList.toggle('on', on); });
+      for (const h of tl.querySelectorAll('.head')) h.style.left = (t/P.total*100) + '%';
+    };
+    const drawTl = () => { tl.innerHTML = A.phases.map(ph => `<div class="bar"><i style="left:${P[ph.k][0]/P.total*100}%;width:${Math.max(.3, P.d(ph.k)/P.total*100)}%"></i><b>${ph.n}</b><span class="head"></span></div>`).join(''); };
+    const rebuild = () => {
+      P = plan(A, CFG[key]); drawTl();
+      phs.innerHTML = A.phases.map((ph, i) => { const c = CFG[key][ph.k];
+        return `<details class="ph" data-ph="${ph.k}"><summary><span class="no">${i+1}</span><span>${ph.n}</span><span class="tm" data-tm>${c.d.toFixed(2)} s</span></summary><div class="body">`
+          + sliderRow('data-k="d"', 'Thời lượng (s)', 0, 2.5, .05, c.d)
+          + (i ? sliderRow('data-k="ov"', 'Chồng lên nhịp trước (s)', 0, 1.5, .05, c.ov) : '')
+          + (ph.p.length ? '<div class="sep"></div>' : '')
+          + ph.p.map(p => p[2] === 'sel' ? selRow(`data-k="${p[0]}"`, p[1], p[3], c[p[0]]) : sliderRow(`data-k="${p[0]}"`, p[1], p[2], p[3], p[4], c[p[0]])).join('')
+          + '</div></details>'; }).join('');
+      t = Math.min(t, P.total); draw();
+    };
+    const onEdit = e => {
+      const k = e.target.dataset.k, box = e.target.closest('[data-ph]'); if (!k || !box) return;
+      const c = CFG[key][box.dataset.ph], v = e.target.tagName === 'SELECT' ? e.target.value : +e.target.value; c[k] = v;
+      if (e.target.type === 'range') e.target.nextElementSibling.textContent = fmt(v, +e.target.step);
+      if (k === 'd') box.querySelector('[data-tm]').textContent = (+v).toFixed(2) + ' s';
+      persist(); P = plan(A, CFG[key]); drawTl(); t = Math.min(t, P.total); draw();
+    };
+    phs.addEventListener('input', onEdit); phs.addEventListener('change', onEdit);
+    const loopBox = card.querySelector('[data-a=loop]');
+    const tick = now => { if (!playing) return; const dt = Math.min(.1, (now - last)/1000); last = now; t += dt*rate*(+sp.value);
+      if (t >= P.total) { if (loopBox.checked) t = 0; else { t = P.total; playing = false; } } draw(); if (playing) requestAnimationFrame(tick); };
+    const play = r => { rate = r; if (t >= P.total) t = 0; if (!playing) { playing = true; last = performance.now(); requestAnimationFrame(tick); } };
+    card.querySelector('[data-a=play]').onclick = () => { t = 0; play(1); };
+    card.querySelector('[data-a=slow]').onclick = () => { t = 0; play(.25); };
+    card.querySelector('[data-a=reset]').onclick = () => { CFG[key] = defaults()[key]; persist(); rebuild(); };
+    scrub.addEventListener('input', () => { playing = false; t = scrub.value/1000*P.total; draw(); });
+    sp.addEventListener('input', () => { sp.nextElementSibling.textContent = (+sp.value).toFixed(2); });
+    const gb = card.querySelector('[data-a=gif]'), gm = card.querySelector('[data-a=gmsg]');
+    gb.onclick = async () => { gb.disabled = true; try { await makeGif(key, A, t => { gm.textContent = t; }, card.querySelector('[data-a=gout]')); } catch (e) { gm.textContent = 'Không xuất được GIF.'; } gb.disabled = false; };
+    players.push({draw, rebuild});
+    rebuild();
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) play(1);
+  }
+}
+}
+</script>
+</body>
+</html>
